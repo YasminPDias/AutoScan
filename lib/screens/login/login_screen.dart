@@ -1,3 +1,4 @@
+import 'package:autex/screens/register/email_verificacao_screen.dart';
 import 'package:flutter/material.dart';
 import 'dart:convert';
 import '../../theme/app_colors.dart';
@@ -26,13 +27,29 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // exibe mensagem de sessão encerrada quando redirecionado pelo ApiClient
     final args = ModalRoute.of(context)?.settings.arguments;
     if (args is Map && args['mensagemErro'] != null) {
+      final mensagem = args['mensagemErro'].toString();
+
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          setState(() => _errorMessage = args['mensagemErro'].toString());
+        if (!mounted) return;
+
+        // ─── NOVO: redirect se veio de um 401 com "não verificado" ───
+        if (mensagem.toLowerCase().contains('não verificado') &&
+            args['email'] != null) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => EmailVerificacaoScreen(
+                email: args['email'].toString(),
+              ),
+            ),
+          );
+          return;
         }
+        // ─────────────────────────────────────────────────────────────
+
+        setState(() => _errorMessage = mensagem);
       });
     }
   }
@@ -176,7 +193,6 @@ class _LoginScreenState extends State<LoginScreen> {
                   .trim();
         }
 
-        // Busca dados completos do usuário (incluindo foto) quando login não retorna tudo
         if (token.isNotEmpty) {
           final fullProfile = await AuthService.buscarPerfilCompleto(
             token: token,
@@ -245,9 +261,7 @@ class _LoginScreenState extends State<LoginScreen> {
               }
             }
           }
-        } catch (_) {
-          // ignore error and proceed
-        }
+        } catch (_) {}
 
         await AuthStorage.saveUser(
           id: userId,
@@ -275,11 +289,26 @@ class _LoginScreenState extends State<LoginScreen> {
 
         if (!mounted) return;
         Navigator.pushReplacementNamed(context, '/home');
+
+      // ─── ALTERADO: trata "email não verificado" no erro ────────────
       } else {
-        setState(
-          () => _errorMessage = result['message'] ?? 'Credenciais inválidas.',
-        );
+        final message = (result['message'] ?? 'Credenciais inválidas.').toString();
+
+        if (message.toLowerCase().contains('não verificado')) {
+          if (!mounted) return;
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => EmailVerificacaoScreen(email: email),
+            ),
+          );
+          return;
+        }
+
+        setState(() => _errorMessage = message);
       }
+      // ───────────────────────────────────────────────────────────────
+
     } catch (e) {
       final msg = e.toString();
       if (msg.toLowerCase().contains('xmlhttprequest') ||

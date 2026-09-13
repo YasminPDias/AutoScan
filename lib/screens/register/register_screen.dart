@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import '../../theme/app_colors.dart';
 import '../../services/auth_service.dart';
 import '../../services/auth_storage.dart';
+import 'email_verificacao_screen.dart'; // ← NOVO
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -32,16 +33,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
   String? _fotoPerfilNome;
   String? _fotoErro;
   final List<String> _funcoes = ['ADMIN', 'ASSISTENTE', 'CLIENTE'];
-  static const int _maxFotoSize = 1048576; // 1MB em bytes (foi 5MB)
+  static const int _maxFotoSize = 1048576;
   static const List<String> _fotoFormatos = ['jpg', 'jpeg', 'png'];
 
-  // Comprime uma imagem para reduzir o tamanho do payload
   Future<Uint8List> _comprimirImagem(Uint8List imageBytes) async {
     try {
       img.Image? img_original = img.decodeImage(imageBytes);
       if (img_original == null) return imageBytes;
 
-      // Reduz para máximo 512x512
       img.Image img_redimensionada = img.copyResize(
         img_original,
         width: img_original.width > 512 ? 512 : img_original.width,
@@ -49,14 +48,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
         interpolation: img.Interpolation.average,
       );
 
-      // Codifica como JPEG com qualidade 60% para máxima compressão
       Uint8List comprimida = Uint8List.fromList(
         img.encodeJpg(img_redimensionada, quality: 60),
       );
 
       return comprimida;
     } catch (e) {
-      // Se houver erro, retorna a imagem original
       return imageBytes;
     }
   }
@@ -104,7 +101,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
         return;
       }
 
-      // Comprime a imagem para reduzir o tamanho
       bytes = await _comprimirImagem(bytes);
 
       final String base64String = base64Encode(bytes);
@@ -196,22 +192,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
       if (!mounted) return;
 
-      if (result['success'] == true) {
-        await AuthStorage.saveUser(
-          name: '$nome $sobrenome'.trim(),
-          email: email,
-          profilePhoto: _fotoPerfilBase64,
-          role: funcao ?? 'CLIENTE',
-          phone: telefone,
-        );
+     if (result['success'] == true) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Conta criada com sucesso! Faça seu login.'),
-            backgroundColor: Colors.green,
+ 
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => EmailVerificacaoScreen(
+              email: email,  // só precisa do email
+            ),
           ),
         );
-        Navigator.pushReplacementNamed(context, '/login');
       } else {
         setState(
           () => _errorMessage = result['message'] ?? 'Erro ao criar conta.',
@@ -424,25 +415,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         prefixIcon: Icon(Icons.phone_outlined),
                       ),
                     ),
-                    // const SizedBox(height: 16),
-                    // DropdownButtonFormField<String>(
-                    //   value: _selectedFuncao,
-                    //   hint: const Text('Selecionar Função'),
-                    //   items: _funcoes.map((String value) {
-                    //     return DropdownMenuItem<String>(
-                    //       value: value,
-                    //       child: Text(value),
-                    //     );
-                    //   }).toList(),
-                    //   onChanged: (String? newValue) {
-                    //     setState(() {
-                    //       _selectedFuncao = newValue;
-                    //     });
-                    //   },
-                    //   decoration: const InputDecoration(
-                    //     prefixIcon: Icon(Icons.work_outline),
-                    //   ),
-                    // ),
                     if (_errorMessage != null) ...[
                       const SizedBox(height: 12),
                       Container(

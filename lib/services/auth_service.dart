@@ -405,8 +405,31 @@ class AuthService {
 
     loggerService.d('Resposta de registro - Status: ${response.statusCode}');
 
-    if (response.statusCode == 200 || response.statusCode == 201) {
-      return {'success': true};
+   if (response.statusCode == 200 || response.statusCode == 201) {
+  String token = '';
+  String mensagem = '';
+
+  try {
+    dynamic decoded = jsonDecode(response.body);
+
+    if (decoded is String) {
+      // backend retornou o token cru
+      token = decoded;
+    } else if (decoded is Map<String, dynamic>) {
+      token = (decoded['token'] ?? '').toString();
+      mensagem = (decoded['mensagem'] ?? '').toString();
+    }
+  } catch (_) {
+    // se não for JSON, é o token cru direto
+    token = response.body.trim();
+  }
+
+  return {
+    'success': true,
+    'token': token,
+    'mensagem': mensagem,
+  };
+
     } else {
       String message = 'Erro ao criar conta. (${response.statusCode})';
       try {
@@ -590,6 +613,79 @@ class AuthService {
 
     if (context.mounted) {
       Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+    }
+  }
+/// ════════════════════════════════════════════════════════════════════
+/// Adicione estes 2 métodos na classe AuthService (Flutter).
+/// Sem token — endpoints públicos, só precisam do email.
+/// ════════════════════════════════════════════════════════════════════
+
+  static Future<Map<String, dynamic>> verificarEmail({
+    required String email,
+    required String codigo,
+  }) async {
+    loggerService.d('Verificando código de email para: $email');
+
+    try {
+      final response = await http.post(
+        Uri.parse('${ApiConfig.baseUrl}/auth/email/verificar'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'email': email, 'codigo': codigo}),
+      );
+
+      loggerService.d('Resposta de verificação - Status: ${response.statusCode}');
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return {'success': true};
+      } else {
+        String message = 'Código inválido.';
+        try {
+          final data = jsonDecode(response.body);
+          if (data is Map) {
+            message = data['message'] ?? data['error'] ?? message;
+          }
+        } catch (_) {
+          if (response.body.isNotEmpty) message = response.body;
+        }
+        return {'success': false, 'message': message};
+      }
+    } catch (e) {
+      loggerService.e('Erro de conexão ao verificar email: $e');
+      return {'success': false, 'message': 'Erro de conexão. Tente novamente.'};
+    }
+  }
+
+  static Future<Map<String, dynamic>> reenviarCodigoEmail({
+    required String email,
+  }) async {
+    loggerService.d('Reenviando código para: $email');
+
+    try {
+      final response = await http.post(
+        Uri.parse('${ApiConfig.baseUrl}/auth/email/reenviar'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'email': email}),
+      );
+
+      loggerService.d('Resposta de reenvio - Status: ${response.statusCode}');
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return {'success': true};
+      } else {
+        String message = 'Erro ao reenviar código.';
+        try {
+          final data = jsonDecode(response.body);
+          if (data is Map) {
+            message = data['message'] ?? data['error'] ?? message;
+          }
+        } catch (_) {
+          if (response.body.isNotEmpty) message = response.body;
+        }
+        return {'success': false, 'message': message};
+      }
+    } catch (e) {
+      loggerService.e('Erro de conexão ao reenviar código: $e');
+      return {'success': false, 'message': 'Erro de conexão. Tente novamente.'};
     }
   }
 }

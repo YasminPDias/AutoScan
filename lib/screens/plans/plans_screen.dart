@@ -123,37 +123,49 @@ class _PlansScreenState extends State<PlansScreen> {
             : _errorMessage != null
                 ? _buildErro()
                 : SingleChildScrollView(
-                    padding: EdgeInsets.all(context.isDesktop ? 40 : 20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Center(
-                          child: Column(
-                            children: [
-                              Text(
-                                'Escolha o Plano Ideal',
-                                style: TextStyle(
-                                  fontSize: context.isDesktop ? 32 : 24,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.textPrimary,
-                                ),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: context.isDesktop ? 32 : 16,
+                      vertical: 32,
+                    ),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1300),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Center(
+                              child: Column(
+                                children: [
+                                  Text(
+                                    'Escolha o Plano Ideal',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: context.isDesktop ? 32 : 24,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'Selecione o plano que melhor atende suas necessidades',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: context.isDesktop ? 16 : 14,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'Selecione o plano que melhor atende suas necessidades',
-                                style: TextStyle(
-                                  fontSize: context.isDesktop ? 16 : 14,
-                                  color: AppColors.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
+                            ),
+                            const SizedBox(height: 40),
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                return _buildGridPlanos(constraints.maxWidth);
+                              },
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 40),
-                        context.isDesktop
-                            ? _buildCardsDesktop()
-                            : _buildCardsMobile(),
-                      ],
+                      ),
                     ),
                   ),
       ),
@@ -182,48 +194,230 @@ class _PlansScreenState extends State<PlansScreen> {
     );
   }
 
-  Widget _buildCardsDesktop() {
-    // IntrinsicHeight: cada plano tem um número diferente de benefícios, e
-    // sem isto os cards ficam com alturas distintas e os botões desalinhados
-    // — o que atrapalha justamente a comparação.
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget _buildGridPlanos(double availableWidth) {
+    // Determina número de colunas baseado na largura disponível real do container
+    int columns = 1;
+    if (availableWidth >= 1100) {
+      columns = 4;
+    } else if (availableWidth >= 620) {
+      columns = 2;
+    }
+
+    if (columns == 1) {
+      return Column(
         children: _planos.asMap().entries.map((entry) {
           final plano = entry.value;
-          final isPopular = !plano.isFree && !plano.isEmpresarial;
-          return Expanded(
-            child: Padding(
-              padding:
-                  EdgeInsets.only(right: entry.key < _planos.length - 1 ? 20 : 0),
-              child: isPopular
-                  ? Transform.scale(scale: 1.05, child: _buildCard(plano, isPopular))
-                  : _buildCard(plano, isPopular),
-            ),
+          return Padding(
+            padding: EdgeInsets.only(
+                bottom: entry.key < _planos.length - 1 ? 20 : 0),
+            child: _buildCard(plano, isSingleColumn: true),
           );
         }).toList(),
-      ),
-    );
-  }
+      );
+    }
 
-  Widget _buildCardsMobile() {
+    // Dividir os planos em linhas de `columns` itens
+    final List<List<PlanoModel>> rows = [];
+    for (int i = 0; i < _planos.length; i += columns) {
+      final end = (i + columns < _planos.length) ? i + columns : _planos.length;
+      rows.add(_planos.sublist(i, end));
+    }
+
     return Column(
-      children: _planos.asMap().entries.map((entry) {
-        final plano = entry.value;
-        final isPopular = !plano.isFree && !plano.isEmpresarial;
+      children: rows.asMap().entries.map((rowEntry) {
+        final rowIndex = rowEntry.key;
+        final rowPlanos = rowEntry.value;
+
         return Padding(
-          padding:
-              EdgeInsets.only(bottom: entry.key < _planos.length - 1 ? 16 : 0),
-          child: _buildCard(plano, isPopular),
+          padding: EdgeInsets.only(bottom: rowIndex < rows.length - 1 ? 24 : 0),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: rowPlanos.asMap().entries.map((itemEntry) {
+                final planoIndex = itemEntry.key;
+                final plano = itemEntry.value;
+
+                return Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      right: planoIndex < rowPlanos.length - 1 ? 16 : 0,
+                    ),
+                    child: _buildCard(plano, isSingleColumn: false),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
         );
       }).toList(),
     );
   }
 
-  Widget _buildCard(PlanoModel plano, bool isPopular) {
+  Widget _buildCard(PlanoModel plano, {required bool isSingleColumn}) {
     final isSelected = _planoSelecionadoId == plano.id;
     final isAtual =
         _planoAtualChave != null && plano.chave == _planoAtualChave;
+
+    final cardContent = Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    plano.nome,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+              ),
+              if (isAtual) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryRed.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                        color: AppColors.primaryRed.withValues(alpha: 0.2)),
+                  ),
+                  child: const Text(
+                    'Atual',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.primaryRed,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 14),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Text(
+                  plano.precoTexto,
+                  style: const TextStyle(
+                    fontSize: 30,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.primaryRed,
+                  ),
+                ),
+                if (!plano.isFree) ...[
+                  const SizedBox(width: 4),
+                  const Text(
+                    '/mês',
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // Limite vem do banco: se mudar, o card acompanha sem deploy.
+          _buildFeature(plano.limiteTexto),
+
+          // itensCompletos, não `itens`: aqui os cards ficam lado a
+          // lado e o cliente compara. Com herança implícita ("Tudo
+          // do Pro, mais:"), o PREMIUM pareceria ter MENOS que o PRO.
+          ...BeneficiosPlano.itensCompletos(plano.chave)
+              .map(_buildFeature),
+
+          if (plano.maxUsuarios != null)
+            _buildFeature(
+                BeneficiosPlano.limiteUsuarios(plano.maxUsuarios!)),
+
+          if (!isSingleColumn) const Spacer() else const SizedBox(height: 20),
+
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              // Desabilitado no plano atual. Antes ele chamava
+              // _assinar() e o backend recusava com "Já existe uma
+              // assinatura ativa" — erro sem informação nenhuma
+              // para quem só queria conferir o que já tem.
+              onPressed: isAtual
+                  ? null
+                  : isSelected
+                      ? () => _assinar(plano)
+                      : () => _selecionarPlano(plano),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: isSelected
+                    ? AppColors.primaryRed
+                    : Colors.white,
+                foregroundColor: isSelected
+                    ? Colors.white
+                    : AppColors.primaryRed,
+                disabledBackgroundColor: AppColors.divider,
+                disabledForegroundColor: AppColors.textSecondary,
+                side: BorderSide(
+                  color: isAtual
+                      ? AppColors.divider
+                      : AppColors.primaryRed,
+                  width: isSelected ? 0 : 2,
+                ),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (isSelected && !isAtual)
+                    const Padding(
+                      padding: EdgeInsets.only(right: 8),
+                      child: Icon(Icons.arrow_forward, size: 18),
+                    ),
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        isAtual
+                            ? 'Plano atual'
+                            : isSelected
+                                ? plano.isFree
+                                    ? 'Usar grátis'
+                                    : plano.isEmpresarial
+                                        ? 'Cadastrar empresa'
+                                        : 'Assinar agora'
+                                : 'Selecionar',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
 
     return GestureDetector(
       onTap: () => _selecionarPlano(plano),
@@ -237,180 +431,46 @@ class _PlansScreenState extends State<PlansScreen> {
             width: isSelected ? 2 : 1,
           ),
           boxShadow: [
-            if (isPopular || isSelected)
+            if (isSelected)
               BoxShadow(
-                color: AppColors.primaryRed.withValues(alpha: 0.1),
-                blurRadius: 20,
+                color: AppColors.primaryRed.withValues(alpha: 0.12),
+                blurRadius: 16,
                 offset: const Offset(0, 4),
+              )
+            else
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.03),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
               ),
           ],
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            plano.nome,
-                            style: const TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                        ),
-                        if (isAtual) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color:
-                                  AppColors.primaryRed.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Text(
-                              'Atual',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: AppColors.primaryRed,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          plano.precoTexto,
-                          style: const TextStyle(
-                            fontSize: 36,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.primaryRed,
-                          ),
-                        ),
-                        if (!plano.isFree)
-                          const Padding(
-                            padding: EdgeInsets.only(top: 8),
-                            child: Text('/mês',
-                                style: TextStyle(
-                                    fontSize: 16,
-                                    color: AppColors.textSecondary)),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 24),
-
-                    // Limite vem do banco: se mudar, o card acompanha sem deploy.
-                    _buildFeature(plano.limiteTexto),
-
-                    // itensCompletos, não `itens`: aqui os cards ficam lado a
-                    // lado e o cliente compara. Com herança implícita ("Tudo
-                    // do Pro, mais:"), o PREMIUM pareceria ter MENOS que o PRO.
-                    ...BeneficiosPlano.itensCompletos(plano.chave)
-                        .map(_buildFeature),
-
-                    if (plano.maxUsuarios != null)
-                      _buildFeature(
-                          BeneficiosPlano.limiteUsuarios(plano.maxUsuarios!)),
-
-                    // Empurra o botão pro rodapé — com listas de tamanhos
-                    // diferentes, os botões ficam alinhados entre os cards.
-                    const Spacer(),
-                    const SizedBox(height: 24),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        // Desabilitado no plano atual. Antes ele chamava
-                        // _assinar() e o backend recusava com "Já existe uma
-                        // assinatura ativa" — erro sem informação nenhuma
-                        // para quem só queria conferir o que já tem.
-                        onPressed: isAtual
-                            ? null
-                            : isSelected
-                                ? () => _assinar(plano)
-                                : () => _selecionarPlano(plano),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor:
-                              isSelected ? AppColors.primaryRed : Colors.white,
-                          foregroundColor:
-                              isSelected ? Colors.white : AppColors.primaryRed,
-                          disabledBackgroundColor: AppColors.divider,
-                          disabledForegroundColor: AppColors.textSecondary,
-                          side: BorderSide(
-                            color: isAtual
-                                ? AppColors.divider
-                                : AppColors.primaryRed,
-                            width: isSelected ? 0 : 2,
-                          ),
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            if (isSelected && !isAtual)
-                              const Padding(
-                                padding: EdgeInsets.only(right: 8),
-                                child: Icon(Icons.arrow_forward, size: 20),
-                              ),
-                            Flexible(
-                              child: Text(
-                                isAtual
-                                    ? 'Plano atual'
-                                    : isSelected
-                                        ? plano.isFree
-                                            ? 'Usar grátis'
-                                            : plano.isEmpresarial
-                                                ? 'Cadastrar empresa'
-                                                : 'Assinar agora'
-                                        : 'Selecionar',
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+        child: isSingleColumn
+            ? cardContent
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [Expanded(child: cardContent)],
               ),
-            ),
-          ],
-        ),
       ),
     );
   }
 
   Widget _buildFeature(String texto) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.check_circle, color: AppColors.primaryRed, size: 20),
-          const SizedBox(width: 12),
+          const Icon(Icons.check_circle, color: AppColors.primaryRed, size: 18),
+          const SizedBox(width: 10),
           Expanded(
             child: Text(
               texto,
               style: const TextStyle(
-                  fontSize: 14, color: AppColors.textPrimary, height: 1.3),
+                fontSize: 13.5,
+                color: AppColors.textPrimary,
+                height: 1.3,
+              ),
             ),
           ),
         ],
