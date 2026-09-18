@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:autex/models/item_historico.dart';
 import 'package:autex/models/resultado_assinatura.dart';
 import 'package:autex/services/api_client.dart';
 import 'package:autex/services/logger_service.dart';
@@ -225,6 +226,37 @@ class PagamentoService {
       return _erro(response.body);
     } catch (e) {
       loggerService.e('renovar erro: $e');
+      return {'success': false, 'message': 'Erro de conexão: $e'};
+    }
+  }
+
+  // ─────────────────────── Histórico ───────────────────────
+//
+// Adicionar ao PagamentoService (lib/services/payment/pagamento_service.dart).
+
+  /// Pagamentos do próprio cliente, do mais recente para o mais antigo.
+  static Future<Map<String, dynamic>> historico({
+    required String token,
+    String? empresaId,
+  }) async {
+    try {
+      final path = empresaId != null
+          ? '/pagamentos/historico?empresaId=$empresaId'
+          : '/pagamentos/historico';
+      final response = await ApiClient.get(path, token: token);
+
+      if (_ok(response.statusCode)) {
+        final lista = jsonDecode(response.body) as List<dynamic>;
+        return {
+          'success': true,
+          'pagamentos': lista
+              .map((e) => ItemHistorico.deJson(e as Map<String, dynamic>))
+              .toList(),
+        };
+      }
+      return _erro(response.body);
+    } catch (e) {
+      loggerService.e('historico erro: $e');
       return {'success': false, 'message': 'Erro de conexão: $e'};
     }
   }

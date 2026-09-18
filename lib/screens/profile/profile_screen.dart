@@ -1,3 +1,4 @@
+import 'package:autex/screens/payment/assinatura_store.dart';
 import 'package:flutter/material.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -11,6 +12,7 @@ import '../../services/diagnostic_service.dart';
 import '../../services/api_config.dart';
 import '../../services/push_service.dart';
 import '../../widgets_defaults/network_avatar_image.dart';
+import '../../widgets_defaults/card_assinatura.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -284,6 +286,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
 
     await _loadRecentDiagnostics();
+    // Sem await: o card aparece quando os dados chegarem, via
+    // ValueListenableBuilder. Segurar aqui atrasaria a tela inteira.
+    AssinaturaStore.instancia.carregar();
   }
 
   Widget _buildProfileAvatar({required double radius}) {
@@ -469,6 +474,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   value: _formatMemberSince(_memberSince),
                   valueColor: AppColors.primaryRed,
                 ),
+                const SizedBox(height: 32),
+                const Text(
+                  'Assinatura',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const CardAssinatura(),
+
+                
                 const SizedBox(height: 32),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,

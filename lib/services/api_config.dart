@@ -4,7 +4,7 @@ import 'dart:io' show Platform;
 class ApiConfig {
 
   static String get baseUrl {
-    if (kIsWeb) return 'https://teste.autex.app.br/api';
+    if (kIsWeb) return 'http://localhost:3000/api';
     if (Platform.isAndroid) return 'https://teste.autex.app.br/api';
     return 'https://teste.autex.app.br/api';
   }
