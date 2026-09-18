@@ -210,6 +210,37 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
   // ──────────────────────────── Submit ────────────────────────────
 
+  /// Tudo pronto para enviar?
+  ///
+  /// Espelha as validações de `_confirmar()`, que continuam lá de propósito:
+  /// botão desabilitado é UX, a checagem no submit é garantia. Se este getter
+  /// divergir dos validators — e divergem com o tempo, porque são dois
+  /// lugares — o submit ainda barra.
+  bool get _podeConfirmar {
+    if (_isSubmitting) return false;
+    if (_metodoPagamento == null) return false;
+
+    // Dados de cobrança
+    if (_empresaId == null && !CpfValidator.isValid(_cpfController.text)) return false;
+    if (_telefoneController.text.replaceAll(RegExp(r'\D'), '').length < 10) return false;
+    if (_cepController.text.replaceAll(RegExp(r'\D'), '').length != 8) return false;
+    if (_logradouroController.text.trim().isEmpty) return false;
+    if (_numeroController.text.trim().isEmpty) return false;
+    if (_bairroController.text.trim().isEmpty) return false;
+    if (_cidadeController.text.trim().isEmpty) return false;
+    if (_estadoController.text.trim().length != 2) return false;
+
+    // Cartão
+    if (_metodoPagamento == MetodoPagamento.cartao) {
+      if (_clientSecret == null) return false;
+      // `complete` vira true só quando número, validade e CVC estão válidos.
+      if (_card == null || !_card!.complete) return false;
+      if (_nomeCartaoController.text.trim().isEmpty) return false;
+    }
+
+    return true;
+  }
+
   Future<void> _confirmar() async {
     if (!_formKey.currentState!.validate()) {
       _mostrarErro('Revise os campos destacados em vermelho');
@@ -284,8 +315,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
     if (kIsWeb) {
       try {
         // Com CardField não há redirect: o 3DS do SetupIntent resolve em
-        // modal sobre a página. Por isso sumiram o salvarContextoRedirect e
-        // o returnUrl — o estado da tela nunca se perde.
+        // modal sobre a página, e o estado da tela nunca se perde.
         await confirmWebSetupIntent(clientSecret: _clientSecret!);
         _setupIntentIdConfirmado = _clientSecret!.split('_secret_').first;
         await _enviarAssinatura(setupIntentId: _setupIntentIdConfirmado);
@@ -388,75 +418,68 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
   /// Confirma o pagamento e apresenta o 3DS quando o emissor pedir.
   ///
-  /// É confirmPayment, NÃO handleNextAction. O Stripe distingue dois modos:
-  ///
-  ///   confirmation_method 'manual'    → servidor confirma, cliente só trata
-  ///                                     a ação: handleNextAction
-  ///   confirmation_method 'automatic' → cliente confirma E trata a ação numa
-  ///                                     chamada só: confirmPayment
-  ///
-  /// A subscription cria o intent como 'automatic', e não dá para mudar isso
-  /// depois. Por isso o handleNextAction recusava com "does not require manual
-  /// server-side confirmation".
+  /// É confirmPayment, NÃO handleNextAction: a subscription cria o intent com
+  /// confirmation_method 'automatic', e nesse modo o Stripe recusa o
+  /// handleNextAction com "does not require manual server-side confirmation".
   ///
   /// O payment method já está anexado ao intent, então confirmar pelo client
   /// secret basta — sem reenviar dados do cartão.
-Future<void> _confirmarAcaoCartao(ResultadoAssinatura r) async {
-  try {
-    if (kIsWeb) {
-      await confirmWebPayment(clientSecret: r.clientSecret!);
-    } else {
-      await Stripe.instance.confirmPayment(
-        paymentIntentClientSecret: r.clientSecret!,
-      );
-    }
-
-    if (!mounted) return;
-
-    // Cartão confirma na hora — diferente de boleto, não há o que aguardar.
-    // Mas quem grava ATIVA no banco é o webhook, que leva alguns segundos.
-    // Então: consulta o status por alguns ciclos antes de seguir.
-    await _aguardarAtivacao();
-  } on StripeException catch (e) {
-    if (!mounted) return;
-    setState(() => _isSubmitting = false);
-    _mostrarErro(e.error.localizedMessage ?? 'Não foi possível confirmar o cartão');
-  } catch (e) {
-    if (!mounted) return;
-    setState(() => _isSubmitting = false);
-    _mostrarErro('Não foi possível confirmar o cartão: $e');
-  }
-}
-
-/// Espera o webhook ativar a assinatura, mantendo o spinner do botão.
-///
-/// Não abre a tela de "falta pagar": ela é para boleto, e mostrar isso a
-/// quem acabou de passar o cartão confunde.
-Future<void> _aguardarAtivacao() async {
-  final token = await AuthStorage.getToken();
-  if (!mounted || token == null) return;
-
-  for (var tentativa = 0; tentativa < 10; tentativa++) {
-    final res = await PagamentoService.consultarStatus(
-      token: token,
-      empresaId: _empresaId,
-    );
-    if (!mounted) return;
-
-    if (res['success'] == true) {
-      final status = res['status'] as StatusPagamento;
-      if (status.temAcesso) {
-        _irParaProximaTela();
-        return;
+  Future<void> _confirmarAcaoCartao(ResultadoAssinatura r) async {
+    try {
+      if (kIsWeb) {
+        await confirmWebPayment(clientSecret: r.clientSecret!);
+      } else {
+        await Stripe.instance.confirmPayment(
+          paymentIntentClientSecret: r.clientSecret!,
+        );
       }
+
+      if (!mounted) return;
+
+      // Cartão confirma na hora — diferente de boleto, não há o que aguardar.
+      // Mas quem grava ATIVA no banco é o webhook, que leva alguns segundos.
+      await _aguardarAtivacao();
+    } on StripeException catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      _mostrarErro(e.error.localizedMessage ?? 'Não foi possível confirmar o cartão');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      _mostrarErro('Não foi possível confirmar o cartão: $e');
     }
-    await Future.delayed(const Duration(seconds: 2));
   }
 
-  // 20s sem confirmar: o pagamento provavelmente entrou, mas o webhook
-  // atrasou. Segue adiante — o guard nega se não tiver ativado mesmo.
-  if (mounted) _irParaProximaTela();
-}
+  /// Espera o webhook ativar a assinatura, mantendo o spinner do botão.
+  ///
+  /// Não abre a tela de "falta pagar": ela é para boleto, e mostrar isso a
+  /// quem acabou de passar o cartão confunde.
+  Future<void> _aguardarAtivacao() async {
+    final token = await AuthStorage.getToken();
+    if (!mounted || token == null) return;
+
+    for (var tentativa = 0; tentativa < 10; tentativa++) {
+      final res = await PagamentoService.consultarStatus(
+        token: token,
+        empresaId: _empresaId,
+      );
+      if (!mounted) return;
+
+      if (res['success'] == true) {
+        final status = res['status'] as StatusPagamento;
+        if (status.temAcesso) {
+          _irParaProximaTela();
+          return;
+        }
+      }
+      await Future.delayed(const Duration(seconds: 2));
+    }
+
+    // 20s sem confirmar: o pagamento provavelmente entrou, mas o webhook
+    // atrasou. Segue adiante — o guard nega se não tiver ativado mesmo.
+    if (mounted) _irParaProximaTela();
+  }
+
   /// PAGAMENTO_EM_ABERTO não é erro de verdade: o cliente já tem uma cobrança
   /// válida. O backend bloqueia qualquer método novo enquanto ela existir —
   /// se deixasse passar, daria pra ficar com boleto e cartão abertos ao mesmo
@@ -575,14 +598,14 @@ Future<void> _aguardarAtivacao() async {
     if (res['success'] != true) {
       setState(() => _isSubmitting = false);
 
-      // O dinheiro entrou entre o clique e o cancelamento. A assinatura vai
-      // ativar sozinha pelo webhook — mandar pra tela de espera é o certo.
       if (res['codigo'] == 'BOLETO_NAO_CANCELAVEL') {
         _mostrarErro(res['message']?.toString() ??
             'Boletos emitidos não podem ser cancelados');
         return;
       }
 
+      // O dinheiro entrou entre o clique e o cancelamento. A assinatura vai
+      // ativar sozinha pelo webhook — mandar pra tela de espera é o certo.
       if (res['codigo'] == 'PAGAMENTO_JA_CONFIRMADO') {
         _mostrarErro('Seu pagamento anterior foi confirmado. Verificando...');
         await _abrirTelaAguardando(ResultadoAssinatura(
@@ -737,6 +760,13 @@ Future<void> _aguardarAtivacao() async {
   Widget _buildFormContent() {
     return Form(
       key: _formKey,
+      // Reavalia o botão a cada tecla. Sem isto ele ficaria cinza mesmo
+      // depois de o cliente preencher tudo.
+      onChanged: () => setState(() {}),
+      // Erros aparecem conforme digita, não só ao submeter. Botão desabilitado
+      // sem explicação frustra — com isto o campo faltante fica vermelho e o
+      // motivo do bloqueio é visível.
+      autovalidateMode: AutovalidateMode.onUserInteraction,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -930,9 +960,13 @@ Future<void> _aguardarAtivacao() async {
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
-              onPressed: _isSubmitting ? null : _confirmar,
+              onPressed: _podeConfirmar ? _confirmar : null,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primaryRed,
+                // Sem isto o botão desabilitado usa o cinza padrão do
+                // Material, que destoa do resto da tela.
+                disabledBackgroundColor: AppColors.divider,
+                disabledForegroundColor: AppColors.textSecondary,
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
@@ -941,9 +975,12 @@ Future<void> _aguardarAtivacao() async {
                       height: 20,
                       width: 20,
                       child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                  : const Text('Confirmar assinatura',
+                  : Text('Confirmar assinatura',
                       style: TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.w600, color: Colors.white)),
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: _podeConfirmar ? Colors.white : AppColors.textSecondary,
+                      )),
             ),
           ),
         ],
@@ -1046,6 +1083,8 @@ Future<void> _aguardarAtivacao() async {
         TextField(
           controller: _nomeCartaoController,
           textCapitalization: TextCapitalization.words,
+          // TextField comum, não TextFormField: o onChanged do Form não o
+          // alcança, então precisa do próprio para reavaliar o botão.
           onChanged: (_) => setState(() {}),
           decoration: const InputDecoration(
               labelText: 'Nome impresso no cartão', border: OutlineInputBorder()),
@@ -1062,6 +1101,21 @@ Future<void> _aguardarAtivacao() async {
             countryCode: 'BR',
             controller: _cardFormController,
             enablePostalCode: false,
+            // Libera o foco no instante em que o campo nativo o solta.
+            //
+            // O CardFormField é uma PlatformView: ao ser tocado, o IME nativo
+            // assume o foco e o Flutter deixa de receber os toques dos demais
+            // TextFormField — o cliente fica sem conseguir corrigir o telefone
+            // depois de digitar o cartão.
+            //
+            // `focusedField == null` significa que o Stripe saiu de todos os
+            // seus subcampos. É o momento exato de devolver o foco ao Flutter,
+            // e é mais preciso que tentar adivinhar com GestureDetector.
+            onFocus: (focusedField) {
+              if (focusedField == null) {
+                FocusScope.of(context).unfocus();
+              }
+            },
             style: CardFormStyle(
               borderColor: AppColors.divider,
               borderRadius: 12,

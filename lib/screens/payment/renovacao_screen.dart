@@ -175,6 +175,14 @@ class _RenovacaoScreenState extends State<RenovacaoScreen> {
         return;
       }
 
+      if (res['codigo'] == 'RENOVACAO_EM_ABERTO') {
+        _mostrarErro(
+          res['message']?.toString() ?? 'Você já tem uma renovação em aberto',
+        );
+        Navigator.pop(context);
+        return;
+      }
+
       _mostrarErro(res['message']?.toString() ?? 'Não foi possível renovar');
       return;
     }
@@ -258,7 +266,9 @@ class _RenovacaoScreenState extends State<RenovacaoScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                Row(children: _metodosDisponiveis.map(_buildCardMetodo).toList()),
+                Row(
+                  children: _metodosDisponiveis.map(_buildCardMetodo).toList(),
+                ),
                 const SizedBox(height: 16),
                 if (_metodo == MetodoPagamento.cartao) _buildCartaoForm(),
                 const SizedBox(height: 32),
