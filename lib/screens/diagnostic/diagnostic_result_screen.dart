@@ -316,7 +316,7 @@ class _DiagnosticResultScreenState extends State<DiagnosticResultScreen> {
                 ),
                 const SizedBox(width: 12),
                 const Text(
-                  'Diagnóstico da IA',
+                  'Diagnóstico',
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w600,
