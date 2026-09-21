@@ -481,15 +481,15 @@ class _HomeScreenState extends State<HomeScreen> {
                               style: TextStyle(fontSize: 18, color: Colors.white.withValues(alpha: 0.95), fontWeight: FontWeight.w400),
                             ),
                             const SizedBox(height: 20),
-                            Row(
-                              children: [
-                                _buildStatBadge('1000+', 'Diagnósticos'),
-                                const SizedBox(width: 24),
-                                _buildStatBadge('24/7', 'Suporte'),
-                                const SizedBox(width: 24),
-                                _buildStatBadge('IA', 'Avançada'),
-                              ],
-                            ),
+                            // Row(
+                            //   children: [
+                            //     _buildStatBadge('1000+', 'Diagnósticos'),
+                            //     const SizedBox(width: 24),
+                            //     _buildStatBadge('24/7', 'Suporte'),
+                            //     const SizedBox(width: 24),
+                            //     _buildStatBadge('IA', 'Avançada'),
+                            //   ],
+                            // ),
                           ],
                         ),
                       ),
