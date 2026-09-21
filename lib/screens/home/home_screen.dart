@@ -453,13 +453,18 @@ class _HomeScreenState extends State<HomeScreen> {
                     children: [
                       Container(
                         width: 140, height: 140,
+                        padding: const EdgeInsets.all(20),
                         decoration: BoxDecoration(
                           color: Colors.white.withValues(alpha: 0.2),
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(color: Colors.white.withValues(alpha: 0.3), width: 2),
                           boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.1), blurRadius: 10, offset: const Offset(0, 4))],
                         ),
-                        child: const Icon(Icons.directions_car_rounded, size: 70, color: Colors.white),
+                        child: Image.asset(
+                          'lib/assets/Logo Autex.png',
+                          color: Colors.white,
+                          fit: BoxFit.contain,
+                        ),
                       ),
                       const SizedBox(width: 32),
                       Expanded(
@@ -563,13 +568,18 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 children: [
                   Container(
-                    width: 80, height: 80,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.3),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.5), width: 2),
+                    width: 120, height: 50,
+                    //padding: const EdgeInsets.all(12),
+                    // decoration: BoxDecoration(
+                    //   color: Colors.white.withValues(alpha: 0.3),
+                    //   borderRadius: BorderRadius.circular(16),
+                    //   border: Border.all(color: Colors.white.withValues(alpha: 0.5), width: 2),
+                    // ),
+                    child: Image.asset(
+                      'lib/assets/Logo Autex.png',
+                      color: Colors.white,
+                      fit: BoxFit.contain,
                     ),
-                    child: const Icon(Icons.directions_car, size: 48, color: Colors.white),
                   ),
                   const SizedBox(height: 20),
                   Text(

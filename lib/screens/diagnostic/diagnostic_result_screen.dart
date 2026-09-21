@@ -4,6 +4,7 @@ import '../../layouts/desktop_layout.dart';
 import '../../utils/responsive.dart';
 import '../../services/diagnostic_service.dart';
 import '../../services/auth_storage.dart';
+import '../../utils/date_formatter.dart';
 
 class DiagnosticResultScreen extends StatefulWidget {
   const DiagnosticResultScreen({super.key});
@@ -702,16 +703,7 @@ class _DiagnosticResultScreenState extends State<DiagnosticResultScreen> {
   }
 
   String _formatDate(String isoDate) {
-    try {
-      final dt = DateTime.parse(isoDate);
-      final d = dt.day.toString().padLeft(2, '0');
-      final m = dt.month.toString().padLeft(2, '0');
-      final h = dt.hour.toString().padLeft(2, '0');
-      final min = dt.minute.toString().padLeft(2, '0');
-      return '$d/$m/${dt.year} $h:$min';
-    } catch (_) {
-      return isoDate;
-    }
+    return DateFormatter.formatDataHora(isoDate);
   }
 
   // ---------------------------------------------------------------------------

@@ -1,3 +1,5 @@
+import '../utils/date_formatter.dart';
+
 class MensagemUsuario {
   final String id;
   final String nome;
@@ -80,13 +82,12 @@ class MensagemModel {
       midiaUrl: json['midiaUrl']?.toString(),
       midiaRef: json['midiaRef']?.toString(),
       conteudo: json['conteudo']?.toString() ?? '',
-      createdAt:
-          DateTime.tryParse(json['createdAt']?.toString() ?? '') ?? DateTime.now(),
+      createdAt: DateFormatter.parseApiDate(json['createdAt']),
       usuario: json['usuario'] != null
           ? MensagemUsuario.fromJson(json['usuario'] as Map<String, dynamic>)
           : null,
       readAt: json['readAt'] != null
-          ? DateTime.tryParse(json['readAt'].toString())
+          ? DateFormatter.parseApiDate(json['readAt'])
           : null,
       clientMessageId: json['clientMessageId']?.toString(),
     );

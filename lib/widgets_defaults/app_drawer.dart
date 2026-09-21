@@ -187,6 +187,7 @@ class _AppDrawerState extends State<AppDrawer> {
                       'lib/assets/Logo Autex.png',
                       width: 110,
                       fit: BoxFit.contain,
+                      color: Colors.white,
                     ),
                     IconButton(
                       icon: const Icon(Icons.close, color: Colors.white),

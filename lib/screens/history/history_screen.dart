@@ -5,6 +5,7 @@ import '../../utils/responsive.dart';
 import '../../widgets_defaults/diagnostic_item.dart';
 import '../../services/diagnostic_service.dart';
 import '../../services/auth_storage.dart';
+import '../../utils/date_formatter.dart';
 
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
@@ -177,12 +178,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   String _formatDate(String isoDate) {
-    try {
-      final dt = DateTime.parse(isoDate);
-      return '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
-    } catch (_) {
-      return isoDate;
-    }
+    return DateFormatter.formatData(isoDate);
   }
 
   @override

@@ -1,3 +1,5 @@
+import '../utils/date_formatter.dart';
+
 class UltimaMensagem {
   final String id;
   final String conteudo;
@@ -26,9 +28,9 @@ class UltimaMensagem {
       conteudo: json['conteudo']?.toString() ?? '',
       tipo: json['tipo']?.toString() ?? 'TEXTO',
       midiaUrl: json['midiaUrl']?.toString(),
-      createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ?? DateTime.now(),
+      createdAt: DateFormatter.parseApiDate(json['createdAt']),
       readAt: json['readAt'] != null
-          ? DateTime.tryParse(json['readAt'].toString())
+          ? DateFormatter.parseApiDate(json['readAt'])
           : null,
       remetenteNome: json['remetenteNome']?.toString(),
       remetenteId: json['remetenteId']?.toString(),
@@ -82,7 +84,7 @@ class ConversaModel {
       clienteId: json['clienteId']?.toString(),
       atendenteNome: json['atendenteNome']?.toString(),
       atendenteId: json['atendenteId']?.toString(),
-      createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? ''),
+      createdAt: json['createdAt'] != null ? DateFormatter.parseApiDate(json['createdAt']) : null,
       ultimaMensagem: json['ultimaMensagem'] != null
           ? UltimaMensagem.fromJson(json['ultimaMensagem'] as Map<String, dynamic>)
           : null,

@@ -136,10 +136,17 @@ class _DiagnosticScreenState extends State<DiagnosticScreen> {
         appBar: context.isDesktop
             ? null
             : AppBar(
+                leading: IconButton(
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: () {
+                    if (Navigator.canPop(context)) {
+                      Navigator.pop(context);
+                    } else {
+                      Navigator.pushReplacementNamed(context, '/home');
+                    }
+                  },
+                ),
                 title: const Text('Diagnóstico'),
-                actions: [
-                  IconButton(icon: const Icon(Icons.person), onPressed: () {}),
-                ],
               ),
         body: SingleChildScrollView(
           padding: EdgeInsets.all(context.isDesktop ? 40 : 20),
@@ -639,27 +646,39 @@ class _DiagnosticScreenState extends State<DiagnosticScreen> {
               children: [
                 Expanded(
                   child: RadioListTile<String>(
-                    title: const Text('Mecânico'),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    visualDensity: VisualDensity.compact,
+                    title: const Text(
+                      'Mecânico',
+                      style: TextStyle(fontSize: 14),
+                    ),
                     value: 'MECANICO',
                     groupValue: userType,
                     activeColor: AppColors.primaryRed,
                     onChanged: (value) {
-                      setState(() {
-                        userType = value!;
-                      });
+                      if (value != null) {
+                        setState(() => userType = value);
+                      }
                     },
                   ),
                 ),
                 Expanded(
                   child: RadioListTile<String>(
-                    title: const Text('Proprietário'),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    visualDensity: VisualDensity.compact,
+                    title: const Text(
+                      'Proprietário',
+                      style: TextStyle(fontSize: 14),
+                    ),
                     value: 'PROPRIETARIO',
                     groupValue: userType,
                     activeColor: AppColors.primaryRed,
                     onChanged: (value) {
-                      setState(() {
-                        userType = value!;
-                      });
+                      if (value != null) {
+                        setState(() => userType = value);
+                      }
                     },
                   ),
                 ),

@@ -7,6 +7,7 @@ import '../../services/auth_storage.dart';
 import '../../services/chat_read_tracker.dart';
 import '../../services/socket_service.dart';
 import '../../models/conversa_model.dart';
+import '../../utils/date_formatter.dart';
 
 class ChatHistoryScreen extends StatefulWidget {
   const ChatHistoryScreen({super.key});
@@ -526,17 +527,6 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
   }
 
   String _formatarData(String isoDate) {
-    try {
-      final dt = DateTime.parse(isoDate).toLocal();
-      final hoje = DateTime.now();
-      final ontem = hoje.subtract(const Duration(days: 1));
-      if (dt.year == hoje.year && dt.month == hoje.month && dt.day == hoje.day) {
-        return 'Hoje ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
-      }
-      if (dt.year == ontem.year && dt.month == ontem.month && dt.day == ontem.day) {
-        return 'Ontem ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
-      }
-      return '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
-    } catch (_) { return isoDate; }
+    return DateFormatter.formatDataHora(isoDate);
   }
 }

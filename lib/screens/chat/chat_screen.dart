@@ -22,6 +22,7 @@ import '../../services/atendimento_service.dart';
 import '../../services/audio_player_controller.dart';
 import '../../widgets/chat_midia_widgets.dart';
 import '../../models/mensagem_model.dart';
+import '../../utils/date_formatter.dart';
 
 
 const _uuid = Uuid();
@@ -937,8 +938,7 @@ class _ChatScreenState extends State<ChatScreen> {
     return msg.usuario?.id == _myUserId;
   }
 
-  String _formatarHora(DateTime dt) =>
-      '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+  String _formatarHora(DateTime dt) => DateFormatter.formatHora(dt);
 
   void _abrirImagemFullscreen(MensagemModel msg) {
     Navigator.push(
@@ -1390,10 +1390,12 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget _buildBarraInput() {
     if (_isRecordingAudio) return _buildBarraGravando();
 
+    final isDesktop = context.isDesktop;
+
     return Container(
       padding: EdgeInsets.symmetric(
-        horizontal: context.isDesktop ? 20 : 16,
-        vertical: context.isDesktop ? 16 : 12,
+        horizontal: isDesktop ? 20 : 10,
+        vertical: isDesktop ? 16 : 8,
       ),
       decoration: const BoxDecoration(
         color: AppColors.cardWhite,
@@ -1402,13 +1404,16 @@ class _ChatScreenState extends State<ChatScreen> {
       child: SafeArea(
         child: ConstrainedBox(
           constraints: BoxConstraints(
-              maxWidth: context.isDesktop ? 1200 : double.infinity),
+              maxWidth: isDesktop ? 1200 : double.infinity),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               _isUploadingImage
                   ? _spinnerBotao()
                   : IconButton(
-                      icon: const Icon(Icons.image_outlined),
+                      padding: EdgeInsets.all(isDesktop ? 8 : 4),
+                      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                      icon: const Icon(Icons.image_outlined, size: 22),
                       onPressed: _escolherOrigemImagem,
                       color: AppColors.textSecondary,
                       tooltip: 'Enviar imagem',
@@ -1416,7 +1421,9 @@ class _ChatScreenState extends State<ChatScreen> {
               _isUploadingAudio
                   ? _spinnerBotao()
                   : IconButton(
-                      icon: const Icon(Icons.mic_outlined),
+                      padding: EdgeInsets.all(isDesktop ? 8 : 4),
+                      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                      icon: const Icon(Icons.mic_outlined, size: 22),
                       onPressed: _iniciarGravacao,
                       color: AppColors.textSecondary,
                       tooltip: 'Gravar áudio',
@@ -1424,7 +1431,7 @@ class _ChatScreenState extends State<ChatScreen> {
               const SizedBox(width: 4),
               Expanded(
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
                   decoration: BoxDecoration(
                     color: AppColors.iconBackground,
                     borderRadius: BorderRadius.circular(24),
@@ -1432,24 +1439,35 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                   child: TextField(
                     controller: _messageController,
+                    minLines: 1,
+                    maxLines: 4,
+                    style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
                     decoration: const InputDecoration(
                       hintText: 'Escreva uma mensagem...',
+                      hintStyle: TextStyle(color: AppColors.textLight, fontSize: 14),
+                      filled: false,
+                      fillColor: Colors.transparent,
                       border: InputBorder.none,
-                      contentPadding: EdgeInsets.symmetric(vertical: 12),
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      disabledBorder: InputBorder.none,
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 8),
                     ),
                     onSubmitted: (_) => _enviarMensagem(),
-                    maxLines: null,
                     textInputAction: TextInputAction.send,
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 4),
               if (_podeEncerrarConversa) ...[
                 Tooltip(
                   message: 'Problema resolvido — encerrar conversa',
                   child: _isEncerrandoConversa
                       ? _spinnerBotao(cor: const Color(0xFF388E3C))
                       : Container(
+                          width: 36,
+                          height: 36,
                           decoration: BoxDecoration(
                             color: const Color(0xFFE8F5E9),
                             shape: BoxShape.circle,
@@ -1457,6 +1475,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                 Border.all(color: const Color(0xFF388E3C)),
                           ),
                           child: IconButton(
+                            padding: EdgeInsets.zero,
+                            iconSize: 20,
                             icon: const Icon(Icons.check_circle_outline,
                                 color: Color(0xFF388E3C)),
                             onPressed: _encerrarConversa,
@@ -1468,7 +1488,9 @@ class _ChatScreenState extends State<ChatScreen> {
               _isSending
                   ? _spinnerBotao()
                   : IconButton(
-                      icon: const Icon(Icons.send_rounded),
+                      padding: EdgeInsets.all(isDesktop ? 8 : 4),
+                      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                      icon: const Icon(Icons.send_rounded, size: 22),
                       onPressed: _enviarMensagem,
                       color: AppColors.primaryRed,
                       tooltip: 'Enviar',

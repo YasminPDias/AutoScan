@@ -6,6 +6,7 @@ import '../../services/auth_storage.dart';
 import '../../services/diagnostic_service.dart';
 import '../../services/dashboard_service.dart';
 import '../../services/chat_service.dart';
+import '../../utils/date_formatter.dart';
 
 class DashboardScreen extends StatefulWidget {
   final bool isEmbedded;
@@ -231,10 +232,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   String _formatDate(String isoDate) {
-    try {
-      final dt = DateTime.parse(isoDate);
-      return '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
-    } catch (_) { return isoDate; }
+    return DateFormatter.formatData(isoDate);
   }
 
   Future<void> _assumirEAbirChat(Map<String, dynamic> item) async {

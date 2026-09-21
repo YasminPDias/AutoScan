@@ -13,6 +13,7 @@ import '../../services/api_config.dart';
 import '../../services/push_service.dart';
 import '../../widgets_defaults/network_avatar_image.dart';
 import '../../widgets_defaults/card_assinatura.dart';
+import '../../utils/date_formatter.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -51,19 +52,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   String _formatDateShort(String isoDate) {
-    try {
-      final dt = DateTime.parse(isoDate);
-      return '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
-    } catch (_) {
-      return isoDate.trim().isNotEmpty ? isoDate : 'Não informado';
-    }
+    if (isoDate.trim().isEmpty) return 'Não informado';
+    return DateFormatter.formatData(isoDate);
   }
 
   String _formatMemberSince(String raw) {
     final value = raw.trim();
     if (value.isEmpty) return 'Não informado';
     try {
-      final dt = DateTime.parse(value);
+      final dt = DateFormatter.parseApiDate(value);
       const meses = [
         'Janeiro',
         'Fevereiro',
@@ -136,25 +133,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
   }
 
-  void _abrirChatDoItem(Map<String, dynamic> item) {
-    final conversaId = item['conversaId'] as String?;
-    final diagId = item['id'] as String?;
+  void _abrirDiagnosticoDoItem(Map<String, dynamic> item) {
     final rawMap = item['rawMap'] as Map<String, dynamic>?;
-
-    if (conversaId != null && conversaId.isNotEmpty) {
-      Navigator.pushNamed(context, '/chat', arguments: {'conversaId': conversaId});
-    } else if (diagId != null && diagId.isNotEmpty) {
-      final diagText = rawMap?['diagnostico']?.toString() ?? rawMap?['resultadoIA']?.toString();
+    if (rawMap != null) {
       Navigator.pushNamed(
         context,
-        '/chat',
-        arguments: {
-          'diagnosticoId': diagId,
-          'diagnosticoTexto': diagText,
-        },
+        '/diagnostic-result',
+        arguments: rawMap,
       );
-    } else {
-      Navigator.pushNamed(context, '/chat');
     }
   }
 
@@ -523,7 +509,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       vehicle: item['vehicle'] as String,
                       date: item['date'] as String,
                       status: item['status'] as DiagnosticStatus,
-                      onTap: () => _abrirChatDoItem(item),
+                      onTap: () => _abrirDiagnosticoDoItem(item),
                     ),
                   ),
                 const SizedBox(height: 32),
@@ -721,7 +707,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       vehicle: item['vehicle'] as String,
                       date: item['date'] as String,
                       status: item['status'] as DiagnosticStatus,
-                      onTap: () => _abrirChatDoItem(item),
+                      onTap: () => _abrirDiagnosticoDoItem(item),
                     ),
                   ),
                 const SizedBox(height: 24),

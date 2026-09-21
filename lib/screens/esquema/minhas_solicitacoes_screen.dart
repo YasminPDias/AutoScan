@@ -4,6 +4,7 @@ import '../../layouts/desktop_layout.dart';
 import '../../utils/responsive.dart';
 import '../../services/esquema_service.dart';
 import '../../services/auth_storage.dart';
+import '../../utils/date_formatter.dart';
 
 class MinhasSolicitacoesScreen extends StatefulWidget {
   const MinhasSolicitacoesScreen({super.key});
@@ -274,7 +275,7 @@ class _MinhasSolicitacoesScreenState extends State<MinhasSolicitacoesScreen> {
     
     DateTime? dataCriacao;
     if (createdAtStr.isNotEmpty) {
-      dataCriacao = DateTime.tryParse(createdAtStr);
+      dataCriacao = DateFormatter.parseApiDate(createdAtStr);
     }
 
     return Card(
