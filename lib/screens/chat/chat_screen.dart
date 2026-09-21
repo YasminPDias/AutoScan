@@ -9,11 +9,13 @@ import 'package:record/record.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
+import 'dart:convert';
 import '../../theme/app_colors.dart';
 import '../../layouts/desktop_layout.dart';
 import '../../utils/responsive.dart';
 import '../../services/chat_service.dart';
 import '../../services/auth_storage.dart';
+import '../../services/api_config.dart';
 import '../../services/logger_service.dart';
 import '../../services/websocket_service.dart';
 import '../../services/web_audio_recorder.dart';
@@ -21,6 +23,7 @@ import '../../services/chat_read_tracker.dart';
 import '../../services/atendimento_service.dart';
 import '../../services/audio_player_controller.dart';
 import '../../widgets/chat_midia_widgets.dart';
+import '../../widgets_defaults/network_avatar_image.dart';
 import '../../models/mensagem_model.dart';
 import '../../utils/date_formatter.dart';
 
@@ -83,6 +86,7 @@ class _ChatScreenState extends State<ChatScreen> {
   String? _errorMessage;
   String? _myUserId;
   String? _myUserName;
+  String? _myProfilePhoto;
   String? _token;
   String? _clienteId;
   String _conversaStatus = '';
@@ -185,6 +189,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
     _myUserId = await AuthStorage.getUserId();
     _myUserName = await AuthStorage.getUserName();
+    _myProfilePhoto = await AuthStorage.getUserProfilePhoto();
     _token = await AuthStorage.getToken();
 
     if (_token == null || _token!.isEmpty) {
@@ -1126,6 +1131,111 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  Uint8List? _decodePhotoBytes(String rawPhoto) {
+    try {
+      final normalized = rawPhoto.trim();
+      if (normalized.isEmpty) return null;
+
+      final commaIndex = normalized.indexOf(',');
+      final base64Part = normalized.startsWith('data:image') && commaIndex > -1
+          ? normalized.substring(commaIndex + 1)
+          : normalized;
+
+      return base64Decode(base64Part);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String? _resolvePhotoUrl(String? rawPhoto) {
+    if (rawPhoto == null) return null;
+    final normalized = rawPhoto.trim();
+    if (normalized.isEmpty) return null;
+    final lower = normalized.toLowerCase();
+
+    final looksLikeImageFile =
+        lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.png') ||
+        lower.endsWith('.webp');
+
+    if (normalized.startsWith('http://') || normalized.startsWith('https://')) {
+      return normalized;
+    }
+
+    final looksRelativePath =
+        normalized.startsWith('/') ||
+        normalized.startsWith('uploads/') ||
+        normalized.startsWith('images/') ||
+        normalized.startsWith('storage/') ||
+        normalized.contains('/uploads/') ||
+        normalized.contains('/images/');
+
+    if (looksLikeImageFile && !normalized.contains('/')) {
+      return '${ApiConfig.baseUrl}/uploads/$normalized';
+    }
+
+    if (!looksRelativePath) return null;
+    if (normalized.startsWith('/')) {
+      return '${ApiConfig.baseUrl}$normalized';
+    }
+
+    return '${ApiConfig.baseUrl}/$normalized';
+  }
+
+  Widget _buildAvatarDoUsuario({required bool isMeu, MensagemModel? msg}) {
+    final rawPhoto = isMeu ? _myProfilePhoto : msg?.usuario?.fotoPerfil;
+    final photoUrl = _resolvePhotoUrl(rawPhoto);
+    final photoBytes = photoUrl == null && rawPhoto != null ? _decodePhotoBytes(rawPhoto) : null;
+
+    final fallback = Container(
+      width: 32,
+      height: 32,
+      decoration: BoxDecoration(
+        color: isMeu ? AppColors.primaryRed : AppColors.iconBackground,
+        shape: BoxShape.circle,
+        border: isMeu ? null : Border.all(color: AppColors.border),
+      ),
+      child: Icon(
+        isMeu ? Icons.person : Icons.support_agent,
+        size: 18,
+        color: isMeu ? Colors.white : AppColors.textPrimary,
+      ),
+    );
+
+    if (photoBytes != null) {
+      return Container(
+        margin: EdgeInsets.only(top: 4, left: isMeu ? 8 : 0, right: isMeu ? 0 : 8),
+        child: CircleAvatar(
+          radius: 16,
+          backgroundImage: MemoryImage(photoBytes),
+        ),
+      );
+    }
+
+    if (photoUrl != null && photoUrl.isNotEmpty) {
+      return Container(
+        margin: EdgeInsets.only(top: 4, left: isMeu ? 8 : 0, right: isMeu ? 0 : 8),
+        child: ClipOval(
+          child: SizedBox(
+            width: 32,
+            height: 32,
+            child: NetworkAvatarImage(
+              imageUrl: photoUrl,
+              fit: BoxFit.cover,
+              fallback: fallback,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      margin: EdgeInsets.only(top: 4, left: isMeu ? 8 : 0, right: isMeu ? 0 : 8),
+      child: fallback,
+    );
+  }
+
   Widget _buildBolhaMensagem(MensagemModel msg) {
     final isMeu = _isMinhaMensagem(msg);
     final temMidia = msg.midiaPronta && !msg.isPending;
@@ -1147,18 +1257,7 @@ class _ChatScreenState extends State<ChatScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (!isMeu)
-            Container(
-              width: 32,
-              height: 32,
-              margin: const EdgeInsets.only(right: 8, top: 4),
-              decoration: BoxDecoration(
-                color: AppColors.iconBackground,
-                shape: BoxShape.circle,
-                border: Border.all(color: AppColors.border),
-              ),
-              child: const Icon(Icons.support_agent,
-                  size: 18, color: AppColors.textPrimary),
-            ),
+            _buildAvatarDoUsuario(isMeu: false, msg: msg),
           Flexible(
             child: Column(
               crossAxisAlignment:
@@ -1211,17 +1310,8 @@ class _ChatScreenState extends State<ChatScreen> {
               ],
             ),
           ),
-          if (isMeu) ...[
-            const SizedBox(width: 8),
-            Container(
-              width: 32,
-              height: 32,
-              margin: const EdgeInsets.only(top: 4),
-              decoration: const BoxDecoration(
-                  color: AppColors.primaryRed, shape: BoxShape.circle),
-              child: const Icon(Icons.person, size: 18, color: Colors.white),
-            ),
-          ],
+          if (isMeu)
+            _buildAvatarDoUsuario(isMeu: true, msg: msg),
         ],
       ),
     );

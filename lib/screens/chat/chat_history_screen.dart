@@ -68,8 +68,8 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
       _conversas = _conversas.map((conv) {
         if (conv.id != conversaId) return conv;
         final preview = data['preview']?.toString() ?? '';
-        final createdAt = DateTime.tryParse(data['createdAt']?.toString() ?? '');
-        final ultimaMensagem = preview.isNotEmpty && createdAt != null
+        final createdAt = DateFormatter.parseApiDate(data['createdAt']);
+        final ultimaMensagem = preview.isNotEmpty
             ? UltimaMensagem(id: '', conteudo: preview, tipo: 'TEXTO', createdAt: createdAt)
             : conv.ultimaMensagem;
         return ConversaModel(
@@ -485,7 +485,7 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
                       const SizedBox(width: 10),
                       const Icon(Icons.access_time, size: 11, color: AppColors.textLight),
                       const SizedBox(width: 3),
-                      Text(_formatarData(ultima.createdAt.toIso8601String()),
+                      Text(_formatarData(ultima.createdAt),
                           style: const TextStyle(fontSize: 11, color: AppColors.textLight)),
                     ],
                   ]),
@@ -526,7 +526,7 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
     ]);
   }
 
-  String _formatarData(String isoDate) {
-    return DateFormatter.formatDataHora(isoDate);
+  String _formatarData(dynamic raw) {
+    return DateFormatter.formatDataHora(raw);
   }
 }

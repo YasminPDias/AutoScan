@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
+import 'dart:io';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:image/image.dart' as img;
+import 'dart:convert';
 import '../../theme/app_colors.dart';
 import '../../layouts/desktop_layout.dart';
 import '../../utils/responsive.dart';
 import '../../services/auth_storage.dart';
 import '../../services/auth_service.dart';
+import '../../services/api_config.dart';
 import '../../services/logger_service.dart';
+import '../../widgets_defaults/network_avatar_image.dart';
 
 class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({super.key});
@@ -24,6 +28,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   Uint8List? _newProfilePhotoBytes;
   String? _newProfilePhotoPath;
+  Uint8List? _currentProfilePhotoBytes;
+  String? _currentProfilePhotoUrl;
   bool _isLoading = false;
 
   @override
@@ -32,20 +38,82 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _loadUserData();
   }
 
+  Uint8List? _decodePhotoBytes(String rawPhoto) {
+    try {
+      final normalized = rawPhoto.trim();
+      if (normalized.isEmpty) return null;
+
+      final commaIndex = normalized.indexOf(',');
+      final base64Part = normalized.startsWith('data:image') && commaIndex > -1
+          ? normalized.substring(commaIndex + 1)
+          : normalized;
+
+      return base64Decode(base64Part);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String? _resolvePhotoUrl(String rawPhoto) {
+    final normalized = rawPhoto.trim();
+    if (normalized.isEmpty) return null;
+    final lower = normalized.toLowerCase();
+
+    final looksLikeImageFile =
+        lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.png') ||
+        lower.endsWith('.webp');
+
+    if (normalized.startsWith('http://') || normalized.startsWith('https://')) {
+      return normalized;
+    }
+
+    final looksRelativePath =
+        normalized.startsWith('/') ||
+        normalized.startsWith('uploads/') ||
+        normalized.startsWith('images/') ||
+        normalized.startsWith('storage/') ||
+        normalized.contains('/uploads/') ||
+        normalized.contains('/images/');
+
+    if (looksLikeImageFile && !normalized.contains('/')) {
+      return '${ApiConfig.baseUrl}/uploads/$normalized';
+    }
+
+    if (!looksRelativePath) return null;
+    if (normalized.startsWith('/')) {
+      return '${ApiConfig.baseUrl}$normalized';
+    }
+
+    return '${ApiConfig.baseUrl}/$normalized';
+  }
+
   Future<void> _loadUserData() async {
     final nome = await AuthStorage.getUserName() ?? '';
     final phone = await AuthStorage.getUserPhone() ?? '';
+    final photo = await AuthStorage.getUserProfilePhoto();
 
     // Dividir nome em nome e sobrenome
     final parts = nome.split(' ');
     final firstName = parts.isNotEmpty ? parts[0] : '';
     final lastName = parts.length > 1 ? parts.skip(1).join(' ') : '';
 
+    Uint8List? photoBytes;
+    String? photoUrl;
+    if (photo != null && photo.trim().isNotEmpty) {
+      final normalized = photo.trim();
+      photoUrl = _resolvePhotoUrl(normalized);
+      photoBytes = photoUrl == null ? _decodePhotoBytes(normalized) : null;
+    }
+
     if (mounted) {
       setState(() {
         _nomeController.text = firstName;
         _sobrenomeController.text = lastName;
         _telefoneController.text = phone;
+        _currentProfilePhotoBytes = photoBytes;
+        _currentProfilePhotoUrl = photoUrl;
       });
     }
   }
@@ -55,10 +123,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.image,
         allowMultiple: false,
+        withData: true,
       );
 
       if (result != null && result.files.isNotEmpty) {
-        final bytes = result.files.first.bytes;
+        Uint8List? bytes = result.files.first.bytes;
+        if (bytes == null && result.files.first.path != null) {
+          final file = File(result.files.first.path!);
+          if (await file.exists()) {
+            bytes = await file.readAsBytes();
+          }
+        }
+
         if (bytes != null) {
           // Comprimir imagem se necessário
           final image = img.decodeImage(bytes);
@@ -222,7 +298,103 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     );
   }
 
+  Widget _buildAvatar() {
+    if (_newProfilePhotoBytes != null) {
+      return Stack(
+        children: [
+          CircleAvatar(
+            radius: 60,
+            backgroundImage: MemoryImage(_newProfilePhotoBytes!),
+          ),
+          Positioned(
+            bottom: 0,
+            right: 0,
+            child: GestureDetector(
+              onTap: () {
+                setState(() {
+                  _newProfilePhotoBytes = null;
+                  _newProfilePhotoPath = null;
+                });
+              },
+              child: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: const BoxDecoration(
+                  color: AppColors.primaryRed,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.close,
+                  color: Colors.white,
+                  size: 16,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (_currentProfilePhotoBytes != null) {
+      return CircleAvatar(
+        radius: 60,
+        backgroundImage: MemoryImage(_currentProfilePhotoBytes!),
+      );
+    }
+
+    if (_currentProfilePhotoUrl != null && _currentProfilePhotoUrl!.isNotEmpty) {
+      return ClipOval(
+        child: SizedBox(
+          width: 120,
+          height: 120,
+          child: NetworkAvatarImage(
+            imageUrl: _currentProfilePhotoUrl!,
+            fit: BoxFit.cover,
+            fallback: Container(
+              width: 120,
+              height: 120,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: AppColors.primaryRed.withOpacity(0.1),
+                border: Border.all(
+                  color: AppColors.primaryRed,
+                  width: 2,
+                ),
+              ),
+              child: const Icon(
+                Icons.person,
+                size: 60,
+                color: AppColors.primaryRed,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      width: 120,
+      height: 120,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: AppColors.primaryRed.withOpacity(0.1),
+        border: Border.all(
+          color: AppColors.primaryRed,
+          width: 2,
+        ),
+      ),
+      child: const Icon(
+        Icons.person,
+        size: 60,
+        color: AppColors.primaryRed,
+      ),
+    );
+  }
+
   Widget _buildFormContent(BuildContext context) {
+    final hasPhoto = _newProfilePhotoBytes != null ||
+        _currentProfilePhotoBytes != null ||
+        (_currentProfilePhotoUrl != null && _currentProfilePhotoUrl!.isNotEmpty);
+
     return Form(
       key: _formKey,
       child: Column(
@@ -240,62 +412,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           Center(
             child: Column(
               children: [
-                if (_newProfilePhotoBytes != null)
-                  Stack(
-                    children: [
-                      CircleAvatar(
-                        radius: 60,
-                        backgroundImage: MemoryImage(_newProfilePhotoBytes!),
-                      ),
-                      Positioned(
-                        bottom: 0,
-                        right: 0,
-                        child: GestureDetector(
-                          onTap: () {
-                            setState(() {
-                              _newProfilePhotoBytes = null;
-                              _newProfilePhotoPath = null;
-                            });
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: const BoxDecoration(
-                              color: AppColors.primaryRed,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.close,
-                              color: Colors.white,
-                              size: 16,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  )
-                else
-                  Container(
-                    width: 120,
-                    height: 120,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.primaryRed.withOpacity(0.1),
-                      border: Border.all(
-                        color: AppColors.primaryRed,
-                        width: 2,
-                      ),
-                    ),
-                    child: Icon(
-                      Icons.person,
-                      size: 60,
-                      color: AppColors.primaryRed,
-                    ),
-                  ),
+                _buildAvatar(),
                 const SizedBox(height: 16),
                 ElevatedButton.icon(
                   onPressed: _isLoading ? null : _pickProfilePhoto,
                   icon: const Icon(Icons.image),
-                  label: const Text('Selecionar Foto'),
+                  label: Text(hasPhoto ? 'Alterar Foto' : 'Selecionar Foto'),
                 ),
               ],
             ),

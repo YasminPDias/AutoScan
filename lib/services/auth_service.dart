@@ -512,12 +512,43 @@ class AuthService {
     loggerService.d('Resposta de atualização - Status: ${response.statusCode}');
 
     if (response.statusCode == 200 || response.statusCode == 201) {
-      // Atualizar dados locais após sucesso
+      String? newPhoto;
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          final dynamic nested =
+              decoded['usuario'] ?? decoded['user'] ?? decoded['data'];
+          Map<String, dynamic> userMap = <String, dynamic>{};
+          if (nested is Map<String, dynamic>) {
+            userMap = nested;
+          }
+          final extracted = _pickString(
+            userMap.isNotEmpty ? userMap : decoded,
+            ['fotoPerfil', 'profilePhoto', 'avatar', 'picture', 'foto'],
+          );
+          if (extracted.isNotEmpty) {
+            newPhoto = extracted;
+          }
+        }
+      } catch (_) {}
+
+      if ((newPhoto == null || newPhoto.isEmpty) &&
+          hasArquivo &&
+          fotoPerfilArquivoBytes != null) {
+        newPhoto = base64Encode(fotoPerfilArquivoBytes);
+      } else if ((newPhoto == null || newPhoto.isEmpty) &&
+          fotoPerfil != null &&
+          fotoPerfil.isNotEmpty) {
+        newPhoto = fotoPerfil;
+      }
+
+      // Atualizar dados locais após sucesso (incluindo foto de perfil!)
       await AuthStorage.saveUser(
         name: nomeCompleto,
         phone: telefone,
+        profilePhoto: newPhoto,
       );
-      
+
       return {'success': true};
     } else {
       String message = 'Erro ao atualizar perfil. (${response.statusCode})';

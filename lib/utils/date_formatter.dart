@@ -10,14 +10,11 @@ class DateFormatter {
     if (str.isEmpty) return DateTime.now();
 
     try {
-      // Se a string ISO não contém especificação de fuso horário ('Z' ou offset +/-XX:XX),
-      // adiciona 'Z' porque as datas vindas da API/backend são em UTC.
-      String iso = str;
-      if (!iso.endsWith('Z') && !RegExp(r'[+-]\d{2}:?\d{2}$').hasMatch(iso)) {
-        iso = '${iso}Z';
+      final parsed = DateTime.tryParse(str);
+      if (parsed != null) {
+        return parsed.isUtc ? parsed.toLocal() : parsed;
       }
-      final parsed = DateTime.tryParse(iso) ?? DateTime.tryParse(str);
-      return parsed != null ? parsed.toLocal() : DateTime.now();
+      return DateTime.now();
     } catch (_) {
       return DateTime.now();
     }
