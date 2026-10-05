@@ -28,6 +28,7 @@ import 'services/logger_service.dart';
 import 'services/socket_service.dart';
 import 'services/push_service.dart';
 import 'services/chat_read_tracker.dart';
+import 'services/version/version_watcher.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -49,11 +50,12 @@ void main() async {
   }
 
   final conversaIdDaUrl = kIsWeb ? Uri.base.queryParameters['conversaId'] : null;
-  
-  print('[DEBUG] conversaId lido da URL: $conversaIdDaUrl, loggedIn: $loggedIn');
-  print('[DEBUG] url completa: ${Uri.base.toString()}');
 
   runApp(AutexApp(initialRoute: loggedIn ? '/home' : '/login'));
+
+  // Na web, checa a cada 5 min se há build novo e recarrega sozinho.
+  // Fora da web o start() retorna na hora (if (!kIsWeb) return).
+  versionWatcher.start();
 
   if (loggedIn && conversaIdDaUrl != null) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
