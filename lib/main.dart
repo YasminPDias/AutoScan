@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:firebase_core/firebase_core.dart';
@@ -63,9 +64,60 @@ void main() async {
   }
 }
 
-class AutexApp extends StatelessWidget {
+class AutexApp extends StatefulWidget {
   final String initialRoute;
   const AutexApp({super.key, required this.initialRoute});
+
+  @override
+  State<AutexApp> createState() => _AutexAppState();
+}
+
+class _AutexAppState extends State<AutexApp> {
+  late final _SessionRouteObserver _routeObserver;
+  Timer? _sessionTimer;
+  String _currentRoute = '';
+  bool _redirectingToLogin = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentRoute = widget.initialRoute;
+    _routeObserver = _SessionRouteObserver((routeName) {
+      _currentRoute = routeName;
+      if (routeName == '/home') _redirectingToLogin = false;
+    });
+    _sessionTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      _checkSession();
+    });
+  }
+
+  Future<void> _checkSession() async {
+    if (_currentRoute == '/login' || _redirectingToLogin) return;
+
+    final loggedIn = await AuthStorage.isLoggedIn();
+    if (loggedIn || !mounted || _currentRoute == '/login') return;
+
+    _redirectingToLogin = true;
+    socketService.desconectar();
+    try {
+      await pushService.desregistrar();
+    } catch (_) {}
+    if (!mounted) return;
+
+    navigatorKey.currentState?.pushNamedAndRemoveUntil(
+      '/login',
+      (route) => false,
+      arguments: const {
+        'mensagemErro': 'Sua sessão expirou. Faça login novamente.',
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _sessionTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -75,7 +127,13 @@ class AutexApp extends StatelessWidget {
       title: 'Autex',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
-      initialRoute: initialRoute,
+      navigatorObservers: [_routeObserver],
+      initialRoute: widget.initialRoute,
+      builder: (context, child) => SafeArea(
+        top: false,
+        maintainBottomViewPadding: true,
+        child: child ?? const SizedBox.shrink(),
+      ),
       routes: {
         '/login': (context) => const LoginScreen(),
         '/register': (context) => const RegisterScreen(),
@@ -98,5 +156,34 @@ class AutexApp extends StatelessWidget {
         '/minhas-solicitacoes': (context) => const MinhasSolicitacoesScreen(),
       },
     );
+  }
+}
+
+class _SessionRouteObserver extends NavigatorObserver {
+  final void Function(String routeName) onRouteChanged;
+
+  _SessionRouteObserver(this.onRouteChanged);
+
+  void _notify(Route<dynamic>? route) {
+    final name = route?.settings.name;
+    if (name != null) onRouteChanged(name);
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _notify(route);
+    super.didPush(route, previousRoute);
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    _notify(newRoute);
+    super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _notify(previousRoute);
+    super.didPop(route, previousRoute);
   }
 }

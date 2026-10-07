@@ -666,6 +666,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   valueColor: AppColors.primaryRed,
                 ),
                 const SizedBox(height: 24),
+                const Text(
+                  'Assinatura',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const CardAssinatura(),
+                const SizedBox(height: 24),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [

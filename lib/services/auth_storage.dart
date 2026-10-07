@@ -167,15 +167,19 @@ class AuthStorage {
       ) as Map<String, dynamic>;
 
       final exp = payload['exp'];
-      if (exp != null) {
-        final expiry = DateTime.fromMillisecondsSinceEpoch(
-          (exp as int) * 1000,
-          isUtc: true,
-        );
-        if (DateTime.now().toUtc().isAfter(expiry)) {
-          await clear();
-          return false;
-        }
+      final expirySeconds = exp is num ? exp.toInt() : int.tryParse('$exp');
+      if (expirySeconds == null) {
+        await clear();
+        return false;
+      }
+
+      final expiry = DateTime.fromMillisecondsSinceEpoch(
+        expirySeconds * 1000,
+        isUtc: true,
+      );
+      if (!DateTime.now().toUtc().isBefore(expiry)) {
+        await clear();
+        return false;
       }
     } catch (_) {
       // Token mal formado → trata como inválido
