@@ -66,7 +66,10 @@ class DesktopLayout extends StatelessWidget {
               )
             : null,
         drawer: AppDrawer(currentRoute: currentRoute),
-        body: child,
+        body: SafeArea(
+          top: false,
+          child: child,
+        ),
       );
     }
   }

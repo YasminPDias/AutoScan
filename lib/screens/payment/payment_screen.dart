@@ -21,16 +21,11 @@ class PaymentScreen extends StatefulWidget {
 }
 
 class _PaymentScreenState extends State<PaymentScreen> {
-  /// Pix está fora enquanto a conta Stripe não é habilitada (invite-only para
-  /// contas brasileiras). O backend aceita os três — quando liberar, basta
-  /// devolver MetodoPagamento.pix a esta lista.
   static const _metodosDisponiveis = [
     MetodoPagamento.cartao,
     MetodoPagamento.boleto,
   ];
 
-  /// TODO: quando a tela de seleção de plano oferecer período, receber via
-  /// route args. Hoje MENSAL é o único intervalo ativo em plano_preco.
   static const _intervalo = 'MENSAL';
 
   String? _planoId;
@@ -61,6 +56,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
   String? _setupIntentIdConfirmado;
   CardFieldInputDetails? _card;
   final _nomeCartaoController = TextEditingController();
+  final _nomeFocusNode = FocusNode();
   final _cardFormController = CardFormEditController();
 
   @override
@@ -69,8 +65,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
     if (_argsLidos) return;
     _argsLidos = true;
 
-    // Volta de um redirect de 3DS (a página recarregou) — retoma direto para
-    // finalizar a assinatura, sem passar pelo formulário de novo.
     if (kIsWeb) {
       final query = Uri.base.queryParameters;
       if (query.containsKey('setup_intent') && query.containsKey('redirect_status')) {
@@ -108,9 +102,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
         final planos = result['data'] as List<PlanoModel>;
         _plano = planos.where((p) => p.id == _planoId).firstOrNull;
       }
-    } catch (_) {
-      // best-effort — sem card de benefícios não impede a assinatura
-    }
+    } catch (_) {}
     if (mounted) setState(() {});
   }
 
@@ -122,7 +114,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
     _planoId = contexto?['planoId'];
     _planoNome = contexto?['planoNome'];
     _empresaId = contexto?['empresaId'];
-    _metodoPagamento = MetodoPagamento.cartao; // só cartão passa por redirect
+    _metodoPagamento = MetodoPagamento.cartao; 
 
     if (status != 'succeeded' || setupIntentId == null || _planoId == null) {
       setState(() {
@@ -150,6 +142,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
     _cidadeController.dispose();
     _estadoController.dispose();
     _nomeCartaoController.dispose();
+    _nomeFocusNode.dispose();
     _cardFormController.dispose();
     super.dispose();
   }
@@ -180,8 +173,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
     });
   }
 
-  // ───────────── Seleção do método: dispara o setup-intent já ─────────────
-
   Future<void> _selecionarMetodo(MetodoPagamento metodo) async {
     setState(() => _metodoPagamento = metodo);
     if (metodo != MetodoPagamento.cartao || _clientSecret != null) return;
@@ -208,19 +199,10 @@ class _PaymentScreenState extends State<PaymentScreen> {
     }
   }
 
-  // ──────────────────────────── Submit ────────────────────────────
-
-  /// Tudo pronto para enviar?
-  ///
-  /// Espelha as validações de `_confirmar()`, que continuam lá de propósito:
-  /// botão desabilitado é UX, a checagem no submit é garantia. Se este getter
-  /// divergir dos validators — e divergem com o tempo, porque são dois
-  /// lugares — o submit ainda barra.
   bool get _podeConfirmar {
     if (_isSubmitting) return false;
     if (_metodoPagamento == null) return false;
 
-    // Dados de cobrança
     if (_empresaId == null && !CpfValidator.isValid(_cpfController.text)) return false;
     if (_telefoneController.text.replaceAll(RegExp(r'\D'), '').length < 10) return false;
     if (_cepController.text.replaceAll(RegExp(r'\D'), '').length != 8) return false;
@@ -230,10 +212,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
     if (_cidadeController.text.trim().isEmpty) return false;
     if (_estadoController.text.trim().length != 2) return false;
 
-    // Cartão
     if (_metodoPagamento == MetodoPagamento.cartao) {
       if (_clientSecret == null) return false;
-      // `complete` vira true só quando número, validade e CVC estão válidos.
       if (_card == null || !_card!.complete) return false;
       if (_nomeCartaoController.text.trim().isEmpty) return false;
     }
@@ -314,8 +294,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
     if (kIsWeb) {
       try {
-        // Com CardField não há redirect: o 3DS do SetupIntent resolve em
-        // modal sobre a página, e o estado da tela nunca se perde.
         await confirmWebSetupIntent(clientSecret: _clientSecret!);
         _setupIntentIdConfirmado = _clientSecret!.split('_secret_').first;
         await _enviarAssinatura(setupIntentId: _setupIntentIdConfirmado);
@@ -386,44 +364,27 @@ class _PaymentScreenState extends State<PaymentScreen> {
     }
   }
 
-  /// Os quatro estados.
-  ///
-  /// A versão anterior só distinguia "tem urlFatura ou não" e mandava o cartão
-  /// para /home mesmo com o 3DS pendente — o cliente saía achando que tinha
-  /// assinado, sem acesso e sem aviso.
   Future<void> _tratarResultado(ResultadoAssinatura r) async {
-    // 1. Pago e liberado
     if (r.liberado) {
       _irParaProximaTela();
       return;
     }
 
-    // 2. Cartão precisa de 3DS
     if (r.precisaConfirmarCartao) {
       await _confirmarAcaoCartao(r);
       return;
     }
 
-    // 3. Pix/boleto aguardando compensação
     if (r.aguardandoPagamento) {
       setState(() => _isSubmitting = false);
       await _abrirTelaAguardando(r);
       return;
     }
 
-    // 4. Estado inesperado — não manda o cliente adiante achando que pagou
     setState(() => _isSubmitting = false);
     _mostrarErro('Não foi possível concluir o pagamento. Tente novamente.');
   }
 
-  /// Confirma o pagamento e apresenta o 3DS quando o emissor pedir.
-  ///
-  /// É confirmPayment, NÃO handleNextAction: a subscription cria o intent com
-  /// confirmation_method 'automatic', e nesse modo o Stripe recusa o
-  /// handleNextAction com "does not require manual server-side confirmation".
-  ///
-  /// O payment method já está anexado ao intent, então confirmar pelo client
-  /// secret basta — sem reenviar dados do cartão.
   Future<void> _confirmarAcaoCartao(ResultadoAssinatura r) async {
     try {
       if (kIsWeb) {
@@ -435,9 +396,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
       }
 
       if (!mounted) return;
-
-      // Cartão confirma na hora — diferente de boleto, não há o que aguardar.
-      // Mas quem grava ATIVA no banco é o webhook, que leva alguns segundos.
       await _aguardarAtivacao();
     } on StripeException catch (e) {
       if (!mounted) return;
@@ -450,10 +408,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
     }
   }
 
-  /// Espera o webhook ativar a assinatura, mantendo o spinner do botão.
-  ///
-  /// Não abre a tela de "falta pagar": ela é para boleto, e mostrar isso a
-  /// quem acabou de passar o cartão confunde.
   Future<void> _aguardarAtivacao() async {
     final token = await AuthStorage.getToken();
     if (!mounted || token == null) return;
@@ -475,15 +429,9 @@ class _PaymentScreenState extends State<PaymentScreen> {
       await Future.delayed(const Duration(seconds: 2));
     }
 
-    // 20s sem confirmar: o pagamento provavelmente entrou, mas o webhook
-    // atrasou. Segue adiante — o guard nega se não tiver ativado mesmo.
     if (mounted) _irParaProximaTela();
   }
 
-  /// PAGAMENTO_EM_ABERTO não é erro de verdade: o cliente já tem uma cobrança
-  /// válida. O backend bloqueia qualquer método novo enquanto ela existir —
-  /// se deixasse passar, daria pra ficar com boleto e cartão abertos ao mesmo
-  /// tempo e pagar os dois.
   Future<void> _tratarErroAssinatura(Map<String, dynamic> result) async {
     if (result['codigo'] != 'PAGAMENTO_EM_ABERTO') {
       _mostrarErro(result['message']?.toString() ?? 'Erro ao confirmar assinatura');
@@ -493,9 +441,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
     final erro = result['erro'] as Map<String, dynamic>?;
     final metodoPendente = MetodoPagamentoX.deApi(erro?['metodoPagamento']?.toString());
 
-    // Trocou de método: escolheu cartão e existe um boleto em aberto. Jogar
-    // direto na tela de boleto é confuso — ele não pediu isso e não entende
-    // por que caiu ali. Explica e deixa decidir.
     if (metodoPendente != null && metodoPendente != _metodoPagamento) {
       final escolha = await _perguntarSobrePendente(metodoPendente, erro);
       if (escolha == null || escolha == _EscolhaPendente.voltar) return;
@@ -564,9 +509,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
             onPressed: () => Navigator.pop(ctx, _EscolhaPendente.ver),
             child: Text('Ver $nome', style: const TextStyle(color: AppColors.textSecondary)),
           ),
-          // Boleto emitido não pode ser cancelado — é regra da rede, o
-          // documento está na praça. Oferecer o botão só pra ele falhar
-          // seria pior que não oferecer.
           if (podeTrocar)
             TextButton(
               onPressed: () => Navigator.pop(ctx, _EscolhaPendente.trocar),
@@ -579,10 +521,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
     );
   }
 
-  /// Cancela a cobrança pendente e refaz a assinatura com o método escolhido.
-  ///
-  /// Reaproveita o payment method que já foi coletado — o cliente não precisa
-  /// digitar o cartão de novo.
   Future<void> _cancelarPendenteERepetir() async {
     final token = await AuthStorage.getToken();
     if (!mounted || token == null) return;
@@ -604,8 +542,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
         return;
       }
 
-      // O dinheiro entrou entre o clique e o cancelamento. A assinatura vai
-      // ativar sozinha pelo webhook — mandar pra tela de espera é o certo.
       if (res['codigo'] == 'PAGAMENTO_JA_CONFIRMADO') {
         _mostrarErro('Seu pagamento anterior foi confirmado. Verificando...');
         await _abrirTelaAguardando(ResultadoAssinatura(
@@ -654,24 +590,29 @@ class _PaymentScreenState extends State<PaymentScreen> {
     }
   }
 
-  // ──────────────────────────── build ────────────────────────────
-
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: const Text('Pagamento'),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.pop(context),
+    return GestureDetector(
+      onTap: () {
+        FocusManager.instance.primaryFocus?.unfocus();
+        _cardFormController.blur(); 
+      },
+      behavior: HitTestBehavior.translucent,
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(
+          title: const Text('Pagamento'),
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: () => Navigator.pop(context),
+          ),
         ),
+        body: _isLoading
+            ? const Center(child: CircularProgressIndicator(color: AppColors.primaryRed))
+            : _errorMessage != null
+                ? _buildErro()
+                : _buildFormulario(),
       ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: AppColors.primaryRed))
-          : _errorMessage != null
-              ? _buildErro()
-              : _buildFormulario(),
     );
   }
 
@@ -732,9 +673,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
           );
         }
 
-        // No mobile o card vai ACIMA do formulário. Antes ele só existia no
-        // desktop, então quem estava no celular decidia pagar sem ver o que
-        // estava comprando — justamente na tela mais decisiva do funil.
         return SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Center(
@@ -760,12 +698,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
   Widget _buildFormContent() {
     return Form(
       key: _formKey,
-      // Reavalia o botão a cada tecla. Sem isto ele ficaria cinza mesmo
-      // depois de o cliente preencher tudo.
       onChanged: () => setState(() {}),
-      // Erros aparecem conforme digita, não só ao submeter. Botão desabilitado
-      // sem explicação frustra — com isto o campo faltante fica vermelho e o
-      // motivo do bloqueio é visível.
       autovalidateMode: AutovalidateMode.onUserInteraction,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -916,7 +849,16 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   child: InkWell(
-                    onTap: _isSubmitting ? null : () => _selecionarMetodo(m),
+                    onTap: _isSubmitting
+                        ? null
+                        : () {
+                            if (_formKey.currentState?.validate() != true) {
+                              _mostrarErro(
+                                  'Preencha os campos obrigatórios acima primeiro');
+                              return;
+                            }
+                            _selecionarMetodo(m);
+                          },
                     borderRadius: BorderRadius.circular(12),
                     child: Container(
                       padding: const EdgeInsets.symmetric(vertical: 16),
@@ -963,8 +905,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
               onPressed: _podeConfirmar ? _confirmar : null,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primaryRed,
-                // Sem isto o botão desabilitado usa o cinza padrão do
-                // Material, que destoa do resto da tela.
                 disabledBackgroundColor: AppColors.divider,
                 disabledForegroundColor: AppColors.textSecondary,
                 padding: const EdgeInsets.symmetric(vertical: 16),
@@ -994,8 +934,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
     final itens = BeneficiosPlano.itens(_plano!.chave);
     final heranca = BeneficiosPlano.textoHeranca(_plano!.chave);
 
-    // Sem chave (plano gravado antes da coluna existir) o card não tem o que
-    // mostrar. Melhor sumir do que exibir um bloco vazio com título.
     if (itens.isEmpty) return const SizedBox.shrink();
 
     return Container(
@@ -1018,10 +956,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
               style: TextStyle(
                   fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
           const SizedBox(height: 16),
-
-          // Vem do banco, não do texto fixo: se o limite mudar, o card
-          // acompanha sem deploy.
-          _buildFeature(_plano!.limiteTexto),
 
           if (heranca != null) ...[
             const SizedBox(height: 4),
@@ -1059,8 +993,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
   }
 
   Widget _buildCartaoForm() {
-    // Antes: spinner infinito se o setup-intent falhasse. O snackbar aparecia
-    // e sumia, e o formulário ficava travado sem explicação.
     if (_clientSecret == null) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 24),
@@ -1077,55 +1009,50 @@ class _PaymentScreenState extends State<PaymentScreen> {
         ),
       );
     }
+
+    final nomePreenchido = _nomeCartaoController.text.trim().isNotEmpty;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         TextField(
+          focusNode: _nomeFocusNode,
           controller: _nomeCartaoController,
           textCapitalization: TextCapitalization.words,
-          // TextField comum, não TextFormField: o onChanged do Form não o
-          // alcança, então precisa do próprio para reavaliar o botão.
           onChanged: (_) => setState(() {}),
           decoration: const InputDecoration(
               labelText: 'Nome impresso no cartão', border: OutlineInputBorder()),
         ),
         const SizedBox(height: 16),
-        if (kIsWeb)
-          WebPaymentElement(
-            clientSecret: _clientSecret!,
-            onCardChanged: (details) => setState(() => _card = details),
-          )
-        else
-          CardFormField(
-            // Sem isto o seletor vem "United States" por padrão.
-            countryCode: 'BR',
-            controller: _cardFormController,
-            enablePostalCode: false,
-            // Libera o foco no instante em que o campo nativo o solta.
-            //
-            // O CardFormField é uma PlatformView: ao ser tocado, o IME nativo
-            // assume o foco e o Flutter deixa de receber os toques dos demais
-            // TextFormField — o cliente fica sem conseguir corrigir o telefone
-            // depois de digitar o cartão.
-            //
-            // `focusedField == null` significa que o Stripe saiu de todos os
-            // seus subcampos. É o momento exato de devolver o foco ao Flutter,
-            // e é mais preciso que tentar adivinhar com GestureDetector.
-            onFocus: (focusedField) {
-              if (focusedField == null) {
-                FocusScope.of(context).unfocus();
-              }
-            },
-            style: CardFormStyle(
-              borderColor: AppColors.divider,
-              borderRadius: 12,
-              borderWidth: 1,
-              textColor: AppColors.textPrimary,
-              placeholderColor: AppColors.textSecondary,
-              cursorColor: AppColors.primaryRed,
-            ),
-            onCardChanged: (details) => setState(() => _card = details),
+        GestureDetector(
+          onTap: () {
+            if (!nomePreenchido) {
+              _nomeFocusNode.requestFocus();
+            }
+          },
+          child: AbsorbPointer(
+            absorbing: !nomePreenchido,
+            child: kIsWeb
+                ? WebPaymentElement(
+                    clientSecret: _clientSecret!,
+                    onCardChanged: (details) => setState(() => _card = details),
+                  )
+                : CardFormField(
+                    countryCode: 'BR',
+                    controller: _cardFormController,
+                    enablePostalCode: false,
+                    style: CardFormStyle(
+                      borderColor: AppColors.divider,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      textColor: AppColors.textPrimary,
+                      placeholderColor: AppColors.textSecondary,
+                      cursorColor: AppColors.primaryRed,
+                    ),
+                    onCardChanged: (details) => setState(() => _card = details),
+                  ),
           ),
+        ),
         const SizedBox(height: 8),
         const Text('Seus dados de pagamento são processados com segurança pelo Stripe.',
             style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),

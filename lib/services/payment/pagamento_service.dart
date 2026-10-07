@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:autex/models/item_historico.dart';
 import 'package:autex/models/resultado_assinatura.dart';
+import 'package:autex/models/resultado_troca.dart';
 import 'package:autex/services/api_client.dart';
 import 'package:autex/services/logger_service.dart';
 
@@ -159,6 +160,67 @@ class PagamentoService {
       return _erro(response.body);
     } catch (e) {
       loggerService.e('cancelar erro: $e');
+      return {'success': false, 'message': 'Erro de conexão: $e'};
+    }
+  }
+
+  // ─────────────────────── Troca de plano ───────────────────────
+
+  /// Upgrade (imediato, com proração) ou downgrade (próximo ciclo).
+  ///
+  /// Quem decide a direção é o backend, comparando os preços. O app só
+  /// informa o plano destino e, quando for upgrade avulso, como pagar a
+  /// diferença.
+  static Future<Map<String, dynamic>> trocarPlano({
+    required String token,
+    required String planoId,
+    String? metodoPagamento,
+    String? paymentMethodId,
+    String? setupIntentId,
+    String? empresaId,
+  }) async {
+    try {
+      final response = await ApiClient.post(
+        '/pagamentos/trocar-plano',
+        token: token,
+        body: {
+          'planoId': planoId,
+          if (metodoPagamento != null) 'metodoPagamento': metodoPagamento,
+          if (paymentMethodId != null) 'paymentMethodId': paymentMethodId,
+          if (setupIntentId != null) 'setupIntentId': setupIntentId,
+          if (empresaId != null) 'empresaId': empresaId,
+        },
+      );
+      loggerService.d('trocarPlano → ${response.statusCode}');
+
+      if (_ok(response.statusCode)) {
+        final json = jsonDecode(response.body) as Map<String, dynamic>;
+        return {'success': true, 'troca': ResultadoTroca.deJson(json)};
+      }
+      return _erro(response.body);
+    } catch (e) {
+      loggerService.e('trocarPlano erro: $e');
+      return {'success': false, 'message': 'Erro de conexão: $e'};
+    }
+  }
+
+  /// Desfaz uma troca agendada.
+  static Future<Map<String, dynamic>> cancelarTroca({
+    required String token,
+    String? empresaId,
+  }) async {
+    try {
+      final path = empresaId != null
+          ? '/pagamentos/trocar-plano?empresaId=$empresaId'
+          : '/pagamentos/trocar-plano';
+      final response = await ApiClient.delete(path, token: token);
+      loggerService.d('cancelarTroca → ${response.statusCode}');
+      if (_ok(response.statusCode)) {
+        return {'success': true, 'data': jsonDecode(response.body)};
+      }
+      return _erro(response.body);
+    } catch (e) {
+      loggerService.e('cancelarTroca erro: $e');
       return {'success': false, 'message': 'Erro de conexão: $e'};
     }
   }

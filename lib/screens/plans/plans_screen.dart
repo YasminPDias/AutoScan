@@ -7,6 +7,7 @@ import '../../models/plano_model.dart';
 import '../../services/empresa/plano_service.dart';
 import '../../services/auth_storage.dart';
 import 'beneficios_plano.dart';
+import '../payment/troca_plano_flow.dart';  
 
 class PlansScreen extends StatefulWidget {
   const PlansScreen({super.key});
@@ -86,6 +87,14 @@ class _PlansScreenState extends State<PlansScreen> {
       return;
     }
 
+    // Já é cliente: o caminho é TROCA, não nova assinatura. Mandar para
+    // /pagamento daria um formulário inteiro que o backend recusa no fim —
+    // era o buraco que deixava assinar tendo plano ativo.
+    if (AssinaturaStore.instancia.temAcesso) {
+      await _trocarDePlano(plano);
+      return;
+    }
+
     final token = await AuthStorage.getToken();
     if (!mounted) return;
     if (token == null) {
@@ -106,6 +115,53 @@ class _PlansScreenState extends State<PlansScreen> {
         arguments: {'planoId': plano.id, 'planoNome': plano.nome},
       );
     }
+  }
+
+  /// Troca de plano para quem já assina.
+  ///
+  /// A direção (upgrade ou downgrade) é decidida pelo BACKEND comparando os
+  /// preços. Aqui a comparação serve só para o texto do diálogo — se as duas
+  /// divergirem, quem manda é o servidor.
+  Future<void> _trocarDePlano(PlanoModel destino) async {
+    final store = AssinaturaStore.instancia;
+    final atual = _planos
+        .where((p) => p.chave != null && p.chave == store.planoChave)
+        .firstOrNull;
+
+    if (atual == null) {
+      // Sem saber o plano atual não dá para montar o diálogo. Acontece se o
+      // /status não devolver planoChave.
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Não foi possível identificar seu plano atual. '
+            'Abra "Minha assinatura".'),
+        behavior: SnackBarBehavior.floating,
+      ));
+      return;
+    }
+
+    final trocou = await TrocaPlanoFlow.iniciar(
+      context,
+      destino: destino,
+      atual: atual,
+    );
+
+    if (trocou && mounted) await _carregar();
+  }
+
+  /// "Assinar agora" só para quem ainda não assina. Quem já é cliente vê o
+  /// que vai acontecer de fato — e "Fazer upgrade" converte melhor que um
+  /// "Assinar" genérico.
+  String _rotuloAcao(PlanoModel plano) {
+    if (!AssinaturaStore.instancia.temAcesso) return 'Assinar agora';
+
+    final atual = _planos
+        .where((p) => p.chave != null && p.chave == _planoAtualChave)
+        .firstOrNull;
+    if (atual == null) return 'Mudar para este plano';
+
+    return plano.precoMensal > atual.precoMensal
+        ? 'Fazer upgrade'
+        : 'Mudar para este plano';
   }
 
   @override
@@ -301,6 +357,25 @@ class _PlansScreenState extends State<PlansScreen> {
                     ),
                   ),
                 ),
+              ] else if (plano.chave != null &&
+                  plano.chave == AssinaturaStore.instancia.atual?.planoAgendadoChave) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF9A825).withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Text(
+                    'Agendado',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFFF9A825),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
               ],
             ],
           ),
@@ -335,9 +410,6 @@ class _PlansScreenState extends State<PlansScreen> {
             ),
           ),
           const SizedBox(height: 20),
-
-          // Limite vem do banco: se mudar, o card acompanha sem deploy.
-          _buildFeature(plano.limiteTexto),
 
           // itensCompletos, não `itens`: aqui os cards ficam lado a
           // lado e o cliente compara. Com herança implícita ("Tudo
@@ -402,7 +474,7 @@ class _PlansScreenState extends State<PlansScreen> {
                                     ? 'Usar grátis'
                                     : plano.isEmpresarial
                                         ? 'Cadastrar empresa'
-                                        : 'Assinar agora'
+                                        : _rotuloAcao(plano)
                                 : 'Selecionar',
                         style: const TextStyle(
                           fontSize: 15,
