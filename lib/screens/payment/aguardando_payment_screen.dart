@@ -91,7 +91,12 @@ class _AguardandoPagamentoScreenState extends State<AguardandoPagamentoScreen> {
 
       if (res['success'] == true) {
         final status = res['status'] as StatusPagamento;
-        if (status.temAcesso) {
+        final pronto = status.temAcesso &&
+            (widget.empresaId == null || status.empresaStatus == 'ATIVA');
+
+        if (pronto) {
+          final ok = await AuthStorage.atualizarUsuarioDoServidor();
+          if (!ok) return; // tenta de novo no próximo tick do polling
           _polling?.cancel();
           _contador?.cancel();
           Navigator.pop(context, true);

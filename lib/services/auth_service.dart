@@ -136,7 +136,6 @@ class AuthService {
       }
 
       loggerService.i('Login realizado com sucesso para: $userEmail');
-      await AssinaturaStore.instancia.carregar();
       return {
         'success': true,
         'token': token,

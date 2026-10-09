@@ -1,3 +1,4 @@
+import 'package:autex/screens/payment/assinatura_store.dart';
 import 'package:autex/screens/register/email_verificacao_screen.dart';
 import 'package:flutter/material.dart';
 import 'dart:convert';
@@ -9,6 +10,7 @@ import '../../services/socket_service.dart';
 import '../../services/push_service.dart';
 import '../../services/empresa/empresa_service.dart';
 import '../../services/chat_read_tracker.dart';
+import '../../services/api_client.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -251,14 +253,17 @@ class _LoginScreenState extends State<LoginScreen> {
             currentEmail != null && currentEmail.trim() == userEmail.trim();
 
         bool isEmpresaAdmin = false;
+        String? empresaId;
         try {
           if (token.isNotEmpty) {
-            final minhaEmpresaRes = await EmpresaService.buscarMinhaEmpresa(token: token);
-            if (minhaEmpresaRes['success'] == true) {
-              final data = minhaEmpresaRes['data'];
-              if (data != null && data['papel'] == 'ADMIN') {
-                isEmpresaAdmin = true;
-              }
+            final me = await ApiClient.get('/auth/me', token: token);
+            if (me.statusCode == 200) {
+              final d = jsonDecode(me.body) as Map<String, dynamic>;
+              final role = d['funcao']?.toString();
+              isEmpresaAdmin = role == 'ADMIN_EMPRESA' || role == 'EMPRESA_ADMIN';
+              empresaId = d['empresaId']?.toString() ?? 
+                          d['empresa']?['id']?.toString() ?? 
+                          d['empresa']?['_id']?.toString();
             }
           }
         } catch (_) {}
@@ -278,6 +283,7 @@ class _LoginScreenState extends State<LoginScreen> {
           phone: userPhone.isNotEmpty ? userPhone : null,
           memberSince: userMemberSince.isNotEmpty ? userMemberSince : null,
           isEmpresaAdmin: isEmpresaAdmin,
+          empresaId: empresaId,
         );
         if (!mounted) return;
 
@@ -288,6 +294,7 @@ class _LoginScreenState extends State<LoginScreen> {
         }
 
         if (!mounted) return;
+        await AssinaturaStore.instancia.carregar();
         Navigator.pushReplacementNamed(context, '/home');
 
       // ─── ALTERADO: trata "email não verificado" no erro ────────────

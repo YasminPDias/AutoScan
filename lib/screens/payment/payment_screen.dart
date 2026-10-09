@@ -5,6 +5,8 @@ import 'package:autex/screens/payment/stripe_web.dart';
 import 'package:autex/services/empresa/plano_service.dart';
 import 'package:autex/services/payment/cobranca_utils.dart';
 import 'package:autex/services/payment/pagamento_service.dart';
+import 'package:autex/screens/payment/assinatura_store.dart';
+import 'package:autex/widgets/etapas_assinatura.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_stripe/flutter_stripe.dart';
@@ -50,6 +52,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
   final _estadoController = TextEditingController();
   bool _buscandoCep = false;
 
+  /// true quando o endereço veio pré-preenchido da etapa da empresa.
+  /// Nesse caso mostramos um resumo com "Alterar" em vez de 7 campos.
+  bool _enderecoPreenchido = false;
+  bool _editandoEndereco = false;
+
   MetodoPagamento? _metodoPagamento;
   String? _clientSecret;
   String? _paymentMethodId;
@@ -77,14 +84,50 @@ class _PaymentScreenState extends State<PaymentScreen> {
     _planoId = args?['planoId']?.toString();
     _planoNome = args?['planoNome']?.toString();
     _empresaId = args?['empresaId']?.toString();
+    _preencherCobranca(args);
     _iniciar();
+  }
+
+  /// Pré-preenche telefone e endereço vindos da etapa da empresa.
+  void _preencherCobranca(Map<String, dynamic>? args) {
+    final tel = args?['telefone']?.toString();
+    if (tel != null && tel.isNotEmpty) _telefoneController.text = _formatarTelefone(tel);
+
+    final e = args?['endereco'] as Map<String, dynamic>?;
+    if (e == null) return;
+    final cep = e['cep']?.toString() ?? '';
+    if (cep.length == 8) _cepController.text = '${cep.substring(0, 5)}-${cep.substring(5)}';
+    _logradouroController.text = e['logradouro']?.toString() ?? '';
+    _numeroController.text = e['numero']?.toString() ?? '';
+    _complementoController.text = e['complemento']?.toString() ?? '';
+    _bairroController.text = e['bairro']?.toString() ?? '';
+    _cidadeController.text = e['cidade']?.toString() ?? '';
+    _estadoController.text = e['estado']?.toString() ?? '';
+
+    // Só mostra o resumo se tudo que é obrigatório veio preenchido.
+    _enderecoPreenchido = _enderecoValido;
+  }
+
+  bool get _enderecoValido =>
+      _telefoneController.text.replaceAll(RegExp(r'\D'), '').length >= 10 &&
+      _cepController.text.replaceAll(RegExp(r'\D'), '').length == 8 &&
+      _logradouroController.text.trim().isNotEmpty &&
+      _numeroController.text.trim().isNotEmpty &&
+      _bairroController.text.trim().isNotEmpty &&
+      _cidadeController.text.trim().isNotEmpty &&
+      _estadoController.text.trim().length == 2;
+
+  String _formatarTelefone(String d) {
+    if (d.length == 11) return '(${d.substring(0, 2)}) ${d.substring(2, 7)}-${d.substring(7)}';
+    if (d.length == 10) return '(${d.substring(0, 2)}) ${d.substring(2, 6)}-${d.substring(6)}';
+    return d;
   }
 
   Future<void> _iniciar() async {
     if (_planoId == null) {
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Plano não informado';
+        _errorMessage = 'Plano não informado. Volte e selecione um plano.';
       });
       return;
     }
@@ -94,16 +137,38 @@ class _PaymentScreenState extends State<PaymentScreen> {
       Navigator.pushReplacementNamed(context, '/login');
       return;
     }
-    setState(() => _isLoading = false);
 
+    final erro = await _carregarPlano();
+    if (!mounted) return;
+    setState(() {
+      _isLoading = false;
+      _errorMessage = erro;
+    });
+  }
+
+  /// Carrega o plano e aplica as travas de consistência.
+  /// Devolve uma mensagem de erro, ou null se pode seguir.
+  Future<String?> _carregarPlano() async {
     try {
       final result = await PlanoService.listarTodos();
-      if (result['success'] == true) {
-        final planos = result['data'] as List<PlanoModel>;
-        _plano = planos.where((p) => p.id == _planoId).firstOrNull;
+      if (result['success'] != true) {
+        return 'Não foi possível carregar o plano. Verifique sua conexão.';
       }
-    } catch (_) {}
-    if (mounted) setState(() {});
+      final planos = result['data'] as List<PlanoModel>;
+      _plano = planos.where((p) => p.id == _planoId).firstOrNull;
+    } catch (_) {
+      return 'Não foi possível carregar o plano. Verifique sua conexão.';
+    }
+
+    if (_plano == null) return 'Plano não encontrado. Volte e selecione novamente.';
+
+    // Plano empresarial SEM empresa viraria assinatura de pessoa física
+    // (ex.: refresh no web perdeu o empresaId). O backend também precisa
+    // recusar isso — esta trava é só para o usuário não chegar até lá.
+    if (_plano!.isEmpresarial && _empresaId == null) {
+      return 'Para o plano empresarial, cadastre os dados da empresa primeiro.';
+    }
+    return null;
   }
 
   Future<void> _retomarAposRedirect(Map<String, String> query) async {
@@ -122,6 +187,18 @@ class _PaymentScreenState extends State<PaymentScreen> {
         _errorMessage = status == 'succeeded'
             ? 'Não foi possível retomar automaticamente. Selecione o plano novamente.'
             : 'A confirmação do cartão não foi concluída. Tente novamente.';
+      });
+      return;
+    }
+
+    // Mesmas travas do fluxo normal: o contexto salvo antes do redirect
+    // pode ter se perdido (ex.: storage limpo) e vir sem empresaId.
+    final erro = await _carregarPlano();
+    if (!mounted) return;
+    if (erro != null) {
+      setState(() {
+        _isLoading = false;
+        _errorMessage = erro;
       });
       return;
     }
@@ -180,7 +257,14 @@ class _PaymentScreenState extends State<PaymentScreen> {
     final token = await AuthStorage.getToken();
     if (!mounted || token == null) return;
 
-    final result = await PagamentoService.criarSetupIntent(token: token, empresaId: _empresaId);
+    final Map<String, dynamic> result;
+    try {
+      result = await PagamentoService.criarSetupIntent(token: token, empresaId: _empresaId);
+    } catch (e) {
+      debugPrint('criarSetupIntent falhou: $e');
+      _mostrarErro('Não foi possível carregar o pagamento com cartão. Tente novamente.');
+      return;
+    }
     if (!mounted) return;
 
     if (result['success'] == true) {
@@ -222,6 +306,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
   }
 
   Future<void> _confirmar() async {
+    if (_isSubmitting) return;
+    if (!_enderecoValido && !_editandoEndereco) {
+      // Resumo do endereço estava fechado mas algo está incompleto: abre.
+      setState(() => _editandoEndereco = true);
+    }
     if (!_formKey.currentState!.validate()) {
       _mostrarErro('Revise os campos destacados em vermelho');
       return;
@@ -254,7 +343,9 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
     setState(() => _isSubmitting = true);
 
-    final dadosResult = await PagamentoService.salvarDadosCobranca(
+    final Map<String, dynamic> dadosResult;
+    try {
+      dadosResult = await PagamentoService.salvarDadosCobranca(
       token: token,
       cpf: _empresaId == null ? _cpfController.text.replaceAll(RegExp(r'\D'), '') : null,
       telefone: _telefoneController.text.replaceAll(RegExp(r'\D'), ''),
@@ -269,6 +360,13 @@ class _PaymentScreenState extends State<PaymentScreen> {
       },
       empresaId: _empresaId,
     );
+    } catch (e) {
+      debugPrint('salvarDadosCobranca falhou: $e');
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      _mostrarErro('Não foi possível conectar. Verifique sua internet e tente novamente.');
+      return;
+    }
 
     if (!mounted) return;
     if (dadosResult['success'] != true) {
@@ -294,13 +392,19 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
     if (kIsWeb) {
       try {
+        salvarContextoRedirect({
+          if (_planoId != null) 'planoId': _planoId!,
+          if (_planoNome != null) 'planoNome': _planoNome!,
+          if (_empresaId != null) 'empresaId': _empresaId!,
+        });
         await confirmWebSetupIntent(clientSecret: _clientSecret!);
         _setupIntentIdConfirmado = _clientSecret!.split('_secret_').first;
         await _enviarAssinatura(setupIntentId: _setupIntentIdConfirmado);
       } catch (e) {
         if (!mounted) return;
         setState(() => _isSubmitting = false);
-        _mostrarErro('Erro ao processar o cartão: $e');
+        debugPrint('Cartão: $e');
+        _mostrarErro('Não foi possível processar o cartão. Tente novamente.');
       }
       return;
     }
@@ -324,7 +428,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
-      _mostrarErro('Erro ao processar o cartão: $e');
+      debugPrint('Cartão: $e');
+      _mostrarErro('Não foi possível processar o cartão. Tente novamente.');
     }
   }
 
@@ -360,13 +465,19 @@ class _PaymentScreenState extends State<PaymentScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
-      _mostrarErro('Erro ao confirmar assinatura: $e');
+      debugPrint('assinar falhou: $e');
+      _mostrarErro('Não foi possível confirmar a assinatura. Tente novamente.');
     }
   }
 
   Future<void> _tratarResultado(ResultadoAssinatura r) async {
     if (r.liberado) {
-      _irParaProximaTela();
+      if (_empresaId != null) {
+        setState(() => _isSubmitting = false);
+        await _abrirTelaAguardando(r);
+      } else {
+        _irParaProximaTela();
+      }
       return;
     }
 
@@ -404,7 +515,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
-      _mostrarErro('Não foi possível confirmar o cartão: $e');
+      debugPrint('confirmPayment: $e');
+      _mostrarErro('Não foi possível confirmar o cartão. Tente novamente.');
     }
   }
 
@@ -429,7 +541,15 @@ class _PaymentScreenState extends State<PaymentScreen> {
       await Future.delayed(const Duration(seconds: 2));
     }
 
-    if (mounted) _irParaProximaTela();
+    // Não confirmou a tempo: NÃO libera a navegação. A tela de aguardo
+    // continua consultando e só devolve `true` quando o acesso existir.
+    if (!mounted) return;
+    setState(() => _isSubmitting = false);
+    await _abrirTelaAguardando(ResultadoAssinatura(
+      assinaturaId: '',
+      status: StatusAssinatura.pendente,
+      metodoPagamento: _metodoPagamento,
+    ));
   }
 
   Future<void> _tratarErroAssinatura(Map<String, dynamic> result) async {
@@ -581,7 +701,19 @@ class _PaymentScreenState extends State<PaymentScreen> {
     if (liberou == true) _irParaProximaTela();
   }
 
-  void _irParaProximaTela() {
+  Future<void> _irParaProximaTela() async {
+    // A role (ADMIN_EMPRESA) foi concedida pelo BACKEND ao confirmar o
+    // pagamento. Aqui só relemos do servidor — nunca gravamos localmente.
+    // Se a role mora no JWT, `atualizarUsuarioDoServidor` também precisa
+    // renovar o token (ver NOTAS_BACKEND.md).
+    try {
+      await AuthStorage.atualizarUsuarioDoServidor();
+      await AssinaturaStore.instancia.carregar(empresaId: _empresaId);
+    } catch (e) {
+      debugPrint('refresh pós-pagamento falhou: $e');
+    }
+    if (!mounted) return;
+
     if (_empresaId != null) {
       Navigator.pushReplacementNamed(context, '/empresa/funcionarios',
           arguments: {'empresaId': _empresaId});
@@ -598,20 +730,24 @@ class _PaymentScreenState extends State<PaymentScreen> {
         _cardFormController.blur(); 
       },
       behavior: HitTestBehavior.translucent,
-      child: Scaffold(
-        backgroundColor: AppColors.background,
-        appBar: AppBar(
-          title: const Text('Pagamento'),
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back),
-            onPressed: () => Navigator.pop(context),
+      // Impede sair no meio da confirmação do cartão / criação da assinatura.
+      child: PopScope(
+        canPop: !_isSubmitting,
+        child: Scaffold(
+          backgroundColor: AppColors.background,
+          appBar: AppBar(
+            title: const Text('Pagamento'),
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back),
+              onPressed: _isSubmitting ? null : () => Navigator.pop(context),
+            ),
           ),
+          body: _isLoading
+              ? const Center(child: CircularProgressIndicator(color: AppColors.primaryRed))
+              : _errorMessage != null
+                  ? _buildErro()
+                  : _buildFormulario(),
         ),
-        body: _isLoading
-            ? const Center(child: CircularProgressIndicator(color: AppColors.primaryRed))
-            : _errorMessage != null
-                ? _buildErro()
-                : _buildFormulario(),
       ),
     );
   }
@@ -639,6 +775,12 @@ class _PaymentScreenState extends State<PaymentScreen> {
               },
               style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryRed),
               child: const Text('Tentar novamente', style: TextStyle(color: Colors.white)),
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: () => Navigator.pushReplacementNamed(context, '/plans'),
+              child: const Text('Voltar aos planos',
+                  style: TextStyle(color: AppColors.textSecondary)),
             ),
           ],
         ),
@@ -703,6 +845,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (_empresaId != null) const EtapasAssinatura(atual: 2),
           if (_planoNome != null)
             Container(
               width: double.infinity,
@@ -743,11 +886,14 @@ class _PaymentScreenState extends State<PaymentScreen> {
             ),
             const SizedBox(height: 16),
           ],
+          if (_enderecoPreenchido && !_editandoEndereco)
+            _buildResumoEndereco()
+          else ...[
           TextFormField(
             controller: _telefoneController,
             decoration: const InputDecoration(labelText: 'Telefone', border: OutlineInputBorder()),
             keyboardType: TextInputType.phone,
-            inputFormatters: [MaskTextInputFormatter('(00) 00000-0000')],
+            inputFormatters: [TelefoneInputFormatter()],
             validator: (v) {
               final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
               return digits.length < 10 ? 'Telefone inválido' : null;
@@ -837,6 +983,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
               ),
             ],
           ),
+          ],
           const SizedBox(height: 24),
           const Text('Forma de pagamento',
               style: TextStyle(
@@ -852,12 +999,9 @@ class _PaymentScreenState extends State<PaymentScreen> {
                     onTap: _isSubmitting
                         ? null
                         : () {
-                            if (_formKey.currentState?.validate() != true) {
-                              _mostrarErro(
-                                  'Preencha os campos obrigatórios acima primeiro');
-                              return;
+                            if (_formKey.currentState?.validate() == true) {
+                              _selecionarMetodo(m);
                             }
-                            _selecionarMetodo(m);
                           },
                     borderRadius: BorderRadius.circular(12),
                     child: Container(
@@ -1072,6 +1216,48 @@ class _PaymentScreenState extends State<PaymentScreen> {
           const Icon(Icons.info_outline, size: 20, color: AppColors.textSecondary),
           const SizedBox(width: 12),
           Expanded(child: Text(texto, style: const TextStyle(color: AppColors.textSecondary))),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildResumoEndereco() {
+    final comp = _complementoController.text.trim();
+    final linha1 = '${_logradouroController.text.trim()}, ${_numeroController.text.trim()}'
+        '${comp.isEmpty ? '' : ' - $comp'}';
+    final linha2 = '${_bairroController.text.trim()} · ${_cidadeController.text.trim()}/'
+        '${_estadoController.text.trim()} · CEP ${_cepController.text}';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        border: Border.all(color: AppColors.divider),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.location_on_outlined, color: AppColors.textSecondary),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Endereço da empresa',
+                    style: TextStyle(fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+                const SizedBox(height: 4),
+                Text(linha1, style: const TextStyle(color: AppColors.textSecondary, height: 1.4)),
+                Text(linha2, style: const TextStyle(color: AppColors.textSecondary, height: 1.4)),
+                Text('Tel. ${_telefoneController.text}',
+                    style: const TextStyle(color: AppColors.textSecondary, height: 1.4)),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: _isSubmitting ? null : () => setState(() => _editandoEndereco = true),
+            child: const Text('Alterar', style: TextStyle(color: AppColors.primaryRed)),
+          ),
         ],
       ),
     );

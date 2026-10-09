@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'api_client.dart';
 
 class AuthStorage {
   static final Map<String, dynamic> _mem = {};
@@ -15,6 +16,7 @@ class AuthStorage {
     'user_phone',
     'user_member_since',
     'user_is_empresa_admin',
+    'user_empresa_id',
   ];
 
   /// Chama uma vez em main() antes de runApp.
@@ -67,6 +69,7 @@ class AuthStorage {
     String? phone,
     String? memberSince,
     bool? isEmpresaAdmin,
+    String? empresaId,
   }) async {
     if (id != null) _set('user_id', id);
     if (name != null) _set('user_name', name);
@@ -76,6 +79,7 @@ class AuthStorage {
     if (phone != null) _set('user_phone', phone);
     if (memberSince != null) _set('user_member_since', memberSince);
     if (isEmpresaAdmin != null) _setBool('user_is_empresa_admin', isEmpresaAdmin);
+    if (empresaId != null) _set('user_empresa_id', empresaId);
   }
 
   static Map<String, dynamic>? _getJwtPayload() {
@@ -106,6 +110,14 @@ class AuthStorage {
   }
 
   static Future<String?> getUserProfilePhoto() async => _get('user_profile_photo') as String?;
+
+  static Future<String?> getEmpresaId() async {
+    final payload = _getJwtPayload();
+    if (payload != null && payload['empresaId'] != null && payload['empresaId'].toString().trim().isNotEmpty) {
+      return payload['empresaId'].toString().trim();
+    }
+    return _get('user_empresa_id') as String?;
+  }
 
   /// Retorna o role decodificando diretamente do JWT token assinado (impede alteração manual no LocalStorage)
   static Future<String?> getUserRole() async {
@@ -188,5 +200,53 @@ class AuthStorage {
     }
 
     return true;
+  }
+
+  /// Relê o usuário do servidor e troca o token.
+  ///
+  /// A função mora no JWT: sem o refresh, getUserRole()/isEmpresaAdmin()
+  /// continuam dizendo CLIENTE depois da promoção. O token anterior deixa de
+  /// valer no backend — não dispare outras requisições em paralelo com isto.
+  static Future<bool> atualizarUsuarioDoServidor() async {
+    final token = await getToken();
+    if (token == null) return false;
+
+    try {
+      final refresh = await ApiClient.post('/auth/refresh', token: token);
+      if (refresh.statusCode != 200) return false;
+      final novoToken = _lerToken(refresh.body);
+      if (novoToken.isEmpty) return false;
+      await saveToken(novoToken);
+
+      final me = await ApiClient.get('/auth/me', token: novoToken);
+      if (me.statusCode != 200) return false;
+      final data = jsonDecode(me.body) as Map<String, dynamic>;
+
+      final funcao = data['funcao']?.toString();
+      final empresaId = data['empresaId']?.toString();
+
+      await saveUser(
+        role: funcao,
+        isEmpresaAdmin: funcao == 'ADMIN_EMPRESA',
+      );
+      if (empresaId != null && empresaId.isNotEmpty) {
+        await saveUser(empresaId: empresaId);
+      } else {
+        _remove('user_empresa_id'); // saveUser não apaga com null
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// O backend devolve o token como texto puro (igual ao login).
+  static String _lerToken(String body) {
+    try {
+      final d = jsonDecode(body);
+      if (d is String) return d;
+      if (d is Map && d['token'] != null) return d['token'].toString();
+    } catch (_) {}
+    return body.trim();
   }
 }

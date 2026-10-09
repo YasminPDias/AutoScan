@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import '../../theme/app_colors.dart';
 import '../../services/auth_service.dart';
 import '../../services/auth_storage.dart';
+import '../../services/payment/cobranca_utils.dart';
 import 'email_verificacao_screen.dart'; // ← NOVO
 
 class RegisterScreen extends StatefulWidget {
@@ -126,7 +127,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final email = _emailController.text.trim();
     final senha = _senhaController.text;
     final confirmarSenha = _confirmarSenhaController.text;
-    final telefone = _telefoneController.text.trim();
+    final telefone = _telefoneController.text.replaceAll(RegExp(r'\D'), '');
     final funcao = _selectedFuncao;
 
     if (nome.isEmpty ||
@@ -410,6 +411,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     TextField(
                       controller: _telefoneController,
                       keyboardType: TextInputType.phone,
+                      inputFormatters: [TelefoneInputFormatter()],
                       decoration: const InputDecoration(
                         hintText: 'Telefone',
                         prefixIcon: Icon(Icons.phone_outlined),

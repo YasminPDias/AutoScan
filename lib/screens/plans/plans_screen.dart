@@ -5,9 +5,10 @@ import '../../layouts/desktop_layout.dart';
 import '../../utils/responsive.dart';
 import '../../models/plano_model.dart';
 import '../../services/empresa/plano_service.dart';
+import '../../services/empresa/empresa_service.dart';
 import '../../services/auth_storage.dart';
 import 'beneficios_plano.dart';
-import '../payment/troca_plano_flow.dart';  
+import '../payment/troca_plano_flow.dart';
 
 class PlansScreen extends StatefulWidget {
   const PlansScreen({super.key});
@@ -21,6 +22,9 @@ class _PlansScreenState extends State<PlansScreen> {
   bool _isLoading = true;
   String? _errorMessage;
   String? _planoSelecionadoId;
+
+  /// Plano cujo botão está processando (evita duplo clique).
+  String? _processandoId;
 
   /// Chave do plano que o usuário já assina.
   ///
@@ -76,22 +80,41 @@ class _PlansScreenState extends State<PlansScreen> {
     setState(() => _planoSelecionadoId = plano.id);
   }
 
+  void _snack(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg),
+      behavior: SnackBarBehavior.floating,
+    ));
+  }
+
   Future<void> _assinar(PlanoModel plano) async {
-    if (plano.isFree) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Você já está no plano Free+'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+    if (_processandoId != null) return;
+    setState(() {
+      _planoSelecionadoId = plano.id;
+      _processandoId = plano.id;
+    });
+    try {
+      await _executarAssinatura(plano);
+    } finally {
+      if (mounted) setState(() => _processandoId = null);
+    }
+  }
+
+  Future<void> _executarAssinatura(PlanoModel plano) async {
+    final temAcesso = AssinaturaStore.instancia.temAcesso;
+
+    // Já é cliente: o caminho é TROCA, não nova assinatura. Mandar para
+    // /pagamento daria um formulário inteiro que o backend recusa no fim.
+    // (Testado ANTES do isFree: quem tem plano pago e clica no Free quer
+    // fazer downgrade, não ver "você já está no Free+".)
+    if (temAcesso) {
+      await _trocarDePlano(plano);
       return;
     }
 
-    // Já é cliente: o caminho é TROCA, não nova assinatura. Mandar para
-    // /pagamento daria um formulário inteiro que o backend recusa no fim —
-    // era o buraco que deixava assinar tendo plano ativo.
-    if (AssinaturaStore.instancia.temAcesso) {
-      await _trocarDePlano(plano);
+    if (plano.isFree) {
+      _snack('Você já está no plano Free+');
       return;
     }
 
@@ -102,16 +125,45 @@ class _PlansScreenState extends State<PlansScreen> {
       return;
     }
 
-    if (plano.isEmpresarial) {
+    if (!plano.isEmpresarial) {
       Navigator.pushNamed(
         context,
-        '/empresa/criar',
+        '/pagamento',
         arguments: {'planoId': plano.id, 'planoNome': plano.nome},
+      );
+      return;
+    }
+
+    // Plano empresarial: se o usuário já cadastrou a empresa e parou no
+    // pagamento, retoma de lá em vez de criar outra empresa (que daria
+    // "CNPJ já cadastrado" ou deixaria empresa órfã).
+    String? empresaPendenteId;
+    try {
+      final pend = await EmpresaService.buscarPendente(token: token);
+      if (pend['success'] == true) {
+        empresaPendenteId = (pend['data'] as Map<String, dynamic>?)?['id']?.toString();
+      }
+    } catch (_) {
+      // Sem resposta: segue para o cadastro. O POST /empresas idempotente
+      // no backend devolve a pendente se ela existir.
+    }
+    if (!mounted) return;
+
+    if (empresaPendenteId != null) {
+      _snack('Retomando o cadastro da sua empresa…');
+      Navigator.pushNamed(
+        context,
+        '/pagamento',
+        arguments: {
+          'planoId': plano.id,
+          'planoNome': plano.nome,
+          'empresaId': empresaPendenteId,
+        },
       );
     } else {
       Navigator.pushNamed(
         context,
-        '/pagamento',
+        '/empresa/criar',
         arguments: {'planoId': plano.id, 'planoNome': plano.nome},
       );
     }
@@ -129,13 +181,22 @@ class _PlansScreenState extends State<PlansScreen> {
         .firstOrNull;
 
     if (atual == null) {
-      // Sem saber o plano atual não dá para montar o diálogo. Acontece se o
-      // /status não devolver planoChave.
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Não foi possível identificar seu plano atual. '
-            'Abra "Minha assinatura".'),
-        behavior: SnackBarBehavior.floating,
-      ));
+      _snack('Não foi possível identificar seu plano atual. Abra "Minha assinatura".');
+      return;
+    }
+
+    // Pessoal → empresarial NÃO é uma simples troca de preço: exige empresa
+    // cadastrada e a promoção para ADMIN_EMPRESA. Se o TrocaPlanoFlow /
+    // backend não tratar isso, o cliente fica com plano empresarial sem
+    // empresa. Ver NOTAS_BACKEND.md, item 5.
+    if (destino.isEmpresarial && !atual.isEmpresarial) {
+      final ok = await _confirmarMigracaoEmpresarial(destino);
+      if (ok != true || !mounted) return;
+      Navigator.pushNamed(
+        context,
+        '/empresa/criar',
+        arguments: {'planoId': destino.id, 'planoNome': destino.nome, 'migracao': true},
+      );
       return;
     }
 
@@ -148,11 +209,41 @@ class _PlansScreenState extends State<PlansScreen> {
     if (trocou && mounted) await _carregar();
   }
 
-  /// "Assinar agora" só para quem ainda não assina. Quem já é cliente vê o
-  /// que vai acontecer de fato — e "Fazer upgrade" converte melhor que um
-  /// "Assinar" genérico.
+  Future<bool?> _confirmarMigracaoEmpresarial(PlanoModel destino) {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Migrar para ${destino.nome}'),
+        content: const Text(
+          'Para usar o plano empresarial, precisamos dos dados da sua empresa. '
+          'Sua assinatura atual continua ativa até o novo plano ser confirmado.',
+          style: TextStyle(height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Agora não', style: TextStyle(color: AppColors.textSecondary)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Continuar',
+                style: TextStyle(color: AppColors.primaryRed, fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Texto do botão. Um clique já executa a ação (sem a etapa intermediária
+  /// "Selecionar"), então o rótulo precisa dizer exatamente o que acontece.
   String _rotuloAcao(PlanoModel plano) {
-    if (!AssinaturaStore.instancia.temAcesso) return 'Assinar agora';
+    final temAcesso = AssinaturaStore.instancia.temAcesso;
+
+    if (!temAcesso) {
+      if (plano.isFree) return 'Usar grátis';
+      if (plano.isEmpresarial) return 'Assinar para minha empresa';
+      return 'Assinar agora';
+    }
 
     final atual = _planos
         .where((p) => p.chave != null && p.chave == _planoAtualChave)
@@ -251,7 +342,6 @@ class _PlansScreenState extends State<PlansScreen> {
   }
 
   Widget _buildGridPlanos(double availableWidth) {
-    // Determina número de colunas baseado na largura disponível real do container
     int columns = 1;
     if (availableWidth >= 1100) {
       columns = 4;
@@ -272,7 +362,6 @@ class _PlansScreenState extends State<PlansScreen> {
       );
     }
 
-    // Dividir os planos em linhas de `columns` itens
     final List<List<PlanoModel>> rows = [];
     for (int i = 0; i < _planos.length; i += columns) {
       final end = (i + columns < _planos.length) ? i + columns : _planos.length;
@@ -313,6 +402,8 @@ class _PlansScreenState extends State<PlansScreen> {
     final isSelected = _planoSelecionadoId == plano.id;
     final isAtual =
         _planoAtualChave != null && plano.chave == _planoAtualChave;
+    final processando = _processandoId == plano.id;
+    final bloqueado = isAtual || (_processandoId != null && !processando);
 
     final cardContent = Padding(
       padding: const EdgeInsets.all(20),
@@ -339,43 +430,11 @@ class _PlansScreenState extends State<PlansScreen> {
               ),
               if (isAtual) ...[
                 const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryRed.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                        color: AppColors.primaryRed.withValues(alpha: 0.2)),
-                  ),
-                  child: const Text(
-                    'Atual',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.primaryRed,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
+                _badge('Atual', AppColors.primaryRed),
               ] else if (plano.chave != null &&
                   plano.chave == AssinaturaStore.instancia.atual?.planoAgendadoChave) ...[
                 const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF9A825).withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Text(
-                    'Agendado',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFFF9A825),
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
+                _badge('Agendado', const Color(0xFFF9A825)),
               ],
             ],
           ),
@@ -414,40 +473,26 @@ class _PlansScreenState extends State<PlansScreen> {
           // itensCompletos, não `itens`: aqui os cards ficam lado a
           // lado e o cliente compara. Com herança implícita ("Tudo
           // do Pro, mais:"), o PREMIUM pareceria ter MENOS que o PRO.
-          ...BeneficiosPlano.itensCompletos(plano.chave)
-              .map(_buildFeature),
+          ...BeneficiosPlano.itensCompletos(plano.chave).map(_buildFeature),
 
           if (plano.maxUsuarios != null)
-            _buildFeature(
-                BeneficiosPlano.limiteUsuarios(plano.maxUsuarios!)),
+            _buildFeature(BeneficiosPlano.limiteUsuarios(plano.maxUsuarios!)),
 
           if (!isSingleColumn) const Spacer() else const SizedBox(height: 20),
 
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
-              // Desabilitado no plano atual. Antes ele chamava
-              // _assinar() e o backend recusava com "Já existe uma
-              // assinatura ativa" — erro sem informação nenhuma
-              // para quem só queria conferir o que já tem.
-              onPressed: isAtual
-                  ? null
-                  : isSelected
-                      ? () => _assinar(plano)
-                      : () => _selecionarPlano(plano),
+              // Um clique executa a ação. O destaque visual de "selecionado"
+              // continua, mas não é mais uma etapa obrigatória.
+              onPressed: bloqueado ? null : () => _assinar(plano),
               style: ElevatedButton.styleFrom(
-                backgroundColor: isSelected
-                    ? AppColors.primaryRed
-                    : Colors.white,
-                foregroundColor: isSelected
-                    ? Colors.white
-                    : AppColors.primaryRed,
+                backgroundColor: isSelected ? AppColors.primaryRed : Colors.white,
+                foregroundColor: isSelected ? Colors.white : AppColors.primaryRed,
                 disabledBackgroundColor: AppColors.divider,
                 disabledForegroundColor: AppColors.textSecondary,
                 side: BorderSide(
-                  color: isAtual
-                      ? AppColors.divider
-                      : AppColors.primaryRed,
+                  color: isAtual ? AppColors.divider : AppColors.primaryRed,
                   width: isSelected ? 0 : 2,
                 ),
                 padding: const EdgeInsets.symmetric(vertical: 14),
@@ -455,36 +500,37 @@ class _PlansScreenState extends State<PlansScreen> {
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (isSelected && !isAtual)
-                    const Padding(
-                      padding: EdgeInsets.only(right: 8),
-                      child: Icon(Icons.arrow_forward, size: 18),
-                    ),
-                  Flexible(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        isAtual
-                            ? 'Plano atual'
-                            : isSelected
-                                ? plano.isFree
-                                    ? 'Usar grátis'
-                                    : plano.isEmpresarial
-                                        ? 'Cadastrar empresa'
-                                        : _rotuloAcao(plano)
-                                : 'Selecionar',
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
+              child: processando
+                  ? SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: isSelected ? Colors.white : AppColors.primaryRed,
                       ),
+                    )
+                  : Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              isAtual ? 'Plano atual' : _rotuloAcao(plano),
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (!isAtual)
+                          const Padding(
+                            padding: EdgeInsets.only(left: 8),
+                            child: Icon(Icons.arrow_forward, size: 18),
+                          ),
+                      ],
                     ),
-                  ),
-                ],
-              ),
             ),
           ),
         ],
@@ -523,6 +569,21 @@ class _PlansScreenState extends State<PlansScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [Expanded(child: cardContent)],
               ),
+      ),
+    );
+  }
+
+  Widget _badge(String texto, Color cor) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: cor.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: cor.withValues(alpha: 0.25)),
+      ),
+      child: Text(
+        texto,
+        style: TextStyle(fontSize: 12, color: cor, fontWeight: FontWeight.w600),
       ),
     );
   }

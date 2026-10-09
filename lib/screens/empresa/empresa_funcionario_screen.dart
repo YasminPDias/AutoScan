@@ -484,15 +484,10 @@ class _ModalAdicionarFuncionarioState extends State<_ModalAdicionarFuncionario> 
                 ),
                 const SizedBox(height: 16),
 
-                Row(
-                  children: [
-                    Expanded(child: _buildCampo(_nomeController, 'Nome *',
-                        validator: (v) => v == null || v.isEmpty ? 'Obrigatório' : null)),
-                    const SizedBox(width: 12),
-                    Expanded(child: _buildCampo(_sobrenomeController, 'Sobrenome *',
-                        validator: (v) => v == null || v.isEmpty ? 'Obrigatório' : null)),
-                  ],
-                ),
+                _buildCampo(_nomeController, 'Nome *',
+                    validator: (v) => v == null || v.isEmpty ? 'Obrigatório' : null),
+                _buildCampo(_sobrenomeController, 'Sobrenome *',
+                    validator: (v) => v == null || v.isEmpty ? 'Obrigatório' : null),
                 _buildCampo(_emailController, 'Email *',
                     keyboardType: TextInputType.emailAddress,
                     validator: (v) {
@@ -553,17 +548,13 @@ class _ModalAdicionarFuncionarioState extends State<_ModalAdicionarFuncionario> 
                       const Text('Papel na empresa',
                           style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                       const SizedBox(height: 8),
-                      Row(
+                      Column(
                         children: [
-                          Expanded(
-                            child: _buildPapelOption(
-                              'FUNCIONARIO_EMPRESA', 'Membro', 'Usa o sistema normalmente'),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: _buildPapelOption(
-                              'ADMIN_EMPRESA', 'Admin', 'Gerencia funcionários'),
-                          ),
+                          _buildPapelOption(
+                            'FUNCIONARIO_EMPRESA', 'Membro', 'Usa o sistema normalmente'),
+                          const SizedBox(height: 8),
+                          _buildPapelOption(
+                            'ADMIN_EMPRESA', 'Admin', 'Gerencia funcionários'),
                         ],
                       ),
                     ],

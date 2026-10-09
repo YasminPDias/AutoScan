@@ -24,6 +24,10 @@ class AssinaturaStore {
   String? get planoChave => status.value?.planoChave;
 
 
+  bool get daEmpresa => status.value?.origem == 'EMPRESA';
+  bool get podeGerenciar => status.value?.podeGerenciar ?? true;
+  String? get empresaIdDaAssinatura => status.value?.empresaId;
+
   /// Dias até o vencimento. Negativo se já venceu, null se não há assinatura.
   int? get diasParaVencer {
     final v = status.value?.proximoVencimento;

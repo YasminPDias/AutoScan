@@ -151,7 +151,13 @@ class StatusPagamento {
   final String? assinaturaId;
   final StatusAssinatura status;
   final bool temAcesso;
-  final String? planoChave;          // ← novo
+  final String? motivo;          // OK | SEM_ASSINATURA | VENCIDA | PENDENTE | INADIMPLENTE | CANCELADA
+  final String? origem;          // EMPRESA | PESSOAL
+  final String? empresaId;
+  final String? empresaStatus;   // PENDENTE_PAGAMENTO | ATIVA | SUSPENSA
+  final bool podeGerenciar;
+  final String? planoNome;
+  final String? planoChave;
   final String? planoAgendadoChave;
   final String? planoAgendadoNome;
   final MetodoPagamento? metodoPagamento;
@@ -163,7 +169,13 @@ class StatusPagamento {
     this.assinaturaId,
     required this.status,
     required this.temAcesso,
-    this.planoChave,                 // ← novo
+    this.motivo,
+    this.origem,
+    this.empresaId,
+    this.empresaStatus,
+    this.podeGerenciar = true,
+    this.planoNome,
+    this.planoChave,
     this.planoAgendadoChave,
     this.planoAgendadoNome,
     this.metodoPagamento,
@@ -177,7 +189,13 @@ class StatusPagamento {
       assinaturaId: j['assinaturaId']?.toString(),
       status: StatusAssinaturaX.deApi(j['status']?.toString()),
       temAcesso: j['temAcesso'] == true,
-      planoChave: j['planoChave']?.toString(),        // ← novo
+      motivo: j['motivo']?.toString(),
+      origem: j['origem']?.toString(),
+      empresaId: j['empresaId']?.toString(),
+      empresaStatus: j['empresaStatus']?.toString(),
+      podeGerenciar: j['podeGerenciar'] as bool? ?? true,
+      planoNome: j['planoNome']?.toString(),
+      planoChave: j['planoChave']?.toString(),
       planoAgendadoChave: j['planoAgendadoChave']?.toString(),
       planoAgendadoNome: j['planoAgendadoNome']?.toString(),
       metodoPagamento: MetodoPagamentoX.deApi(j['metodoPagamento']?.toString()),

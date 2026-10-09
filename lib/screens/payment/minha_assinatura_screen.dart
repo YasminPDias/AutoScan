@@ -47,13 +47,15 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
       return;
     }
 
+    final empId = widget.empresaId ?? await AuthStorage.getEmpresaId();
+
     final resStatus = await PagamentoService.consultarStatus(
       token: token,
-      empresaId: widget.empresaId,
+      empresaId: empId,
     );
     final resHist = await PagamentoService.historico(
       token: token,
-      empresaId: widget.empresaId,
+      empresaId: empId,
     );
     if (!mounted) return;
 
