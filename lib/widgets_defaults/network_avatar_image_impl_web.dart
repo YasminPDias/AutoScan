@@ -7,6 +7,7 @@ import 'dart:ui_web' as ui_web;
 import 'package:flutter/material.dart';
 
 final Set<String> _registeredFactories = <String>{};
+final Set<String> _failedAvatarUrls = <String>{};
 
 Widget buildNetworkAvatarImage({
   required String imageUrl,
@@ -14,7 +15,7 @@ Widget buildNetworkAvatarImage({
   required Widget fallback,
 }) {
   final normalized = imageUrl.trim();
-  if (normalized.isEmpty) return fallback;
+  if (normalized.isEmpty || _failedAvatarUrls.contains(normalized)) return fallback;
 
   final encoded = base64Url.encode(utf8.encode(normalized)).replaceAll('=', '');
   final viewType = 'network-avatar-$encoded';
@@ -32,6 +33,11 @@ Widget buildNetworkAvatarImage({
 
       image.draggable = false;
       image.referrerPolicy = 'no-referrer';
+
+      image.onError.listen((_) {
+        _failedAvatarUrls.add(normalized);
+      });
+
       return image;
     });
   }

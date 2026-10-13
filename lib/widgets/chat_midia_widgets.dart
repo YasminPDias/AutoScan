@@ -1,7 +1,10 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../services/audio_player_controller.dart';
 import '../theme/app_colors.dart';
+import 'web_chat_image_stub.dart'
+    if (dart.library.html) 'web_chat_image_web.dart' as web_img;
 
 // ── Placeholder de midia ausente ─────────────────────────────────────────────
 
@@ -75,28 +78,44 @@ class ImagemChat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: aoTocar,
-      child: ClipRRect(
-        borderRadius: borderRadius,
-        child: CachedNetworkImage(
-          imageUrl: url,
-          cacheKey: cacheKey,
-          width: largura,
-          fit: BoxFit.cover,
-          placeholder: (_, __) => SizedBox(
+    final placeholderWidget = SizedBox(
+      width: largura,
+      height: largura * 0.72,
+      child: const Center(
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          color: AppColors.primaryRed,
+        ),
+      ),
+    );
+
+    final errorWidget = MidiaIndisponivel(aoTentarNovamente: aoTentarNovamente);
+
+    final imagemWidget = kIsWeb
+        ? web_img.buildWebChatImage(
+            url: url,
+            fit: BoxFit.cover,
             width: largura,
             height: largura * 0.72,
-            child: const Center(
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: AppColors.primaryRed,
-              ),
-            ),
-          ),
-          errorWidget: (_, __, ___) =>
-              MidiaIndisponivel(aoTentarNovamente: aoTentarNovamente),
-        ),
+            placeholder: placeholderWidget,
+            errorWidget: errorWidget,
+            onTap: aoTocar,
+          )
+        : CachedNetworkImage(
+            imageUrl: url,
+            cacheKey: cacheKey,
+            width: largura,
+            fit: BoxFit.cover,
+            placeholder: (_, _) => placeholderWidget,
+            errorWidget: (_, _, _) => errorWidget,
+          );
+
+    return GestureDetector(
+      onTap: aoTocar,
+      behavior: HitTestBehavior.opaque,
+      child: ClipRRect(
+        borderRadius: borderRadius,
+        child: imagemWidget,
       ),
     );
   }
@@ -230,6 +249,40 @@ class ImageViewerPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final placeholderWidget = const Center(
+      child: CircularProgressIndicator(color: Colors.white),
+    );
+
+    final errorWidget = MidiaIndisponivel(
+      escuro: true,
+      aoTentarNovamente: aoTentarNovamente,
+    );
+
+    final imageWidget = kIsWeb
+        ? LayoutBuilder(
+            builder: (ctx, constraints) {
+              return web_img.buildWebChatImage(
+                url: url,
+                fit: BoxFit.contain,
+                width: constraints.maxWidth,
+                height: constraints.maxHeight,
+                placeholder: placeholderWidget,
+                errorWidget: errorWidget,
+              );
+            },
+          )
+        : InteractiveViewer(
+            minScale: 0.5,
+            maxScale: 5.0,
+            child: CachedNetworkImage(
+              imageUrl: url,
+              cacheKey: cacheKey,
+              fit: BoxFit.contain,
+              placeholder: (_, _) => placeholderWidget,
+              errorWidget: (_, _, _) => errorWidget,
+            ),
+          );
+
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
@@ -238,21 +291,7 @@ class ImageViewerPage extends StatelessWidget {
         elevation: 0,
       ),
       body: Center(
-        child: InteractiveViewer(
-          minScale: 0.5,
-          maxScale: 5.0,
-          child: CachedNetworkImage(
-            imageUrl: url,
-            cacheKey: cacheKey,
-            fit: BoxFit.contain,
-            placeholder: (_, __) =>
-                const CircularProgressIndicator(color: Colors.white),
-            errorWidget: (_, __, ___) => MidiaIndisponivel(
-              escuro: true,
-              aoTentarNovamente: aoTentarNovamente,
-            ),
-          ),
-        ),
+        child: imageWidget,
       ),
     );
   }

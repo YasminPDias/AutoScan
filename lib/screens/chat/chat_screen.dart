@@ -80,6 +80,7 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _isCarregandoMais = false;
   bool _temMaisMensagens = false;
   int _paginaAtual = 1;
+  DateTime? _ultimoCarregamentoMais;
   static const int _porPagina = 20;
 
   String? _conversaId;
@@ -121,8 +122,16 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _onScroll() {
-    if (_scrollController.position.pixels >=
-        _scrollController.position.maxScrollExtent - 200) {
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    if (pos.maxScrollExtent > 100 &&
+        pos.pixels >= pos.maxScrollExtent - 200 &&
+        !_isCarregandoMais &&
+        _temMaisMensagens) {
+      if (_ultimoCarregamentoMais != null &&
+          DateTime.now().difference(_ultimoCarregamentoMais!).inMilliseconds < 500) {
+        return;
+      }
       _carregarMaisMensagens();
     }
   }
@@ -452,6 +461,7 @@ class _ChatScreenState extends State<ChatScreen> {
     }
 
     setState(() => _isCarregandoMais = true);
+    _ultimoCarregamentoMais = DateTime.now();
 
     final proximaPagina = _paginaAtual + 1;
     final result = await ChatService.buscarMensagens(
@@ -479,7 +489,7 @@ class _ChatScreenState extends State<ChatScreen> {
       setState(() {
         _fundir(novas);
         _paginaAtual = proximaPagina;
-        _temMaisMensagens = proximaPagina < totalPaginas;
+        _temMaisMensagens = novas.isNotEmpty && proximaPagina < totalPaginas;
         _isCarregandoMais = false;
       });
     } else {
