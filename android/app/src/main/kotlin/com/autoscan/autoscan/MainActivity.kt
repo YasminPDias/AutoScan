@@ -1,4 +1,4 @@
-package com.autex.autex
+package com.autex
 
 import io.flutter.embedding.android.FlutterFragmentActivity
 

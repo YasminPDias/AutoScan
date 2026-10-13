@@ -5,8 +5,8 @@ class ApiConfig {
 
   static String get baseUrl {
     if (kIsWeb) return 'https://teste.autex.app.br/api';
-    if (Platform.isAndroid) return 'https://teste.autex.app.br/api';
-    return 'https://teste.autex.app.br/api';
+    if (Platform.isAndroid) return 'https://app.autex.app.br/api';
+    return 'https://app.autex.app.br/api';
   }
 
   static String get wsUrl => baseUrl.replaceAll('/api', '');

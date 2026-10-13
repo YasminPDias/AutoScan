@@ -64,7 +64,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
   CardFieldInputDetails? _card;
   final _nomeCartaoController = TextEditingController();
   final _nomeFocusNode = FocusNode();
-  final _cardFormController = CardFormEditController();
 
   @override
   void didChangeDependencies() {
@@ -220,7 +219,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
     _estadoController.dispose();
     _nomeCartaoController.dispose();
     _nomeFocusNode.dispose();
-    _cardFormController.dispose();
     super.dispose();
   }
 
@@ -298,7 +296,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
     if (_metodoPagamento == MetodoPagamento.cartao) {
       if (_clientSecret == null) return false;
-      if (_card == null || !_card!.complete) return false;
       if (_nomeCartaoController.text.trim().isEmpty) return false;
     }
 
@@ -324,11 +321,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
         _mostrarErro('Aguarde o campo de cartão carregar');
         return;
       }
-      if (_card == null || !_card!.complete) {
-        _mostrarErro('Preencha os dados do cartão');
-        return;
-      }
       if (_nomeCartaoController.text.trim().isEmpty) {
+        _nomeFocusNode.requestFocus();
         _mostrarErro('Informe o nome impresso no cartão');
         return;
       }
@@ -346,20 +340,20 @@ class _PaymentScreenState extends State<PaymentScreen> {
     final Map<String, dynamic> dadosResult;
     try {
       dadosResult = await PagamentoService.salvarDadosCobranca(
-      token: token,
-      cpf: _empresaId == null ? _cpfController.text.replaceAll(RegExp(r'\D'), '') : null,
-      telefone: _telefoneController.text.replaceAll(RegExp(r'\D'), ''),
-      endereco: {
-        'cep': _cepController.text.replaceAll(RegExp(r'\D'), ''),
-        'logradouro': _logradouroController.text.trim(),
-        'numero': _numeroController.text.trim(),
-        'complemento': _complementoController.text.trim(),
-        'bairro': _bairroController.text.trim(),
-        'cidade': _cidadeController.text.trim(),
-        'estado': _estadoController.text.trim().toUpperCase(),
-      },
-      empresaId: _empresaId,
-    );
+        token: token,
+        cpf: _empresaId == null ? _cpfController.text.replaceAll(RegExp(r'\D'), '') : null,
+        telefone: _telefoneController.text.replaceAll(RegExp(r'\D'), ''),
+        endereco: {
+          'cep': _cepController.text.replaceAll(RegExp(r'\D'), ''),
+          'logradouro': _logradouroController.text.trim(),
+          'numero': _numeroController.text.trim(),
+          'complemento': _complementoController.text.trim(),
+          'bairro': _bairroController.text.trim(),
+          'cidade': _cidadeController.text.trim(),
+          'estado': _estadoController.text.trim().toUpperCase(),
+        },
+        empresaId: _empresaId,
+      );
     } catch (e) {
       debugPrint('salvarDadosCobranca falhou: $e');
       if (!mounted) return;
@@ -376,61 +370,199 @@ class _PaymentScreenState extends State<PaymentScreen> {
     }
 
     if (_metodoPagamento == MetodoPagamento.cartao) {
-      await _confirmarCartao();
+      if (_paymentMethodId == null && _setupIntentIdConfirmado == null) {
+        setState(() => _isSubmitting = false);
+        final ok = await _abrirModalCartao();
+        if (!ok || !mounted) return;
+        setState(() => _isSubmitting = true);
+      }
+      await _enviarAssinatura(
+        paymentMethodId: _paymentMethodId,
+        setupIntentId: _setupIntentIdConfirmado,
+      );
     } else {
       await _enviarAssinatura();
     }
   }
 
-  Future<void> _confirmarCartao() async {
-    if (_paymentMethodId != null || _setupIntentIdConfirmado != null) {
-      return _enviarAssinatura(
-        paymentMethodId: _paymentMethodId,
-        setupIntentId: _setupIntentIdConfirmado,
-      );
+  Future<bool> _abrirModalCartao() async {
+    if (_clientSecret == null) {
+      _mostrarErro('Aguarde o carregamento do pagamento');
+      return false;
     }
 
-    if (kIsWeb) {
-      try {
-        salvarContextoRedirect({
-          if (_planoId != null) 'planoId': _planoId!,
-          if (_planoNome != null) 'planoNome': _planoNome!,
-          if (_empresaId != null) 'empresaId': _empresaId!,
-        });
-        await confirmWebSetupIntent(clientSecret: _clientSecret!);
-        _setupIntentIdConfirmado = _clientSecret!.split('_secret_').first;
-        await _enviarAssinatura(setupIntentId: _setupIntentIdConfirmado);
-      } catch (e) {
-        if (!mounted) return;
-        setState(() => _isSubmitting = false);
-        debugPrint('Cartão: $e');
-        _mostrarErro('Não foi possível processar o cartão. Tente novamente.');
-      }
-      return;
+    if (_nomeCartaoController.text.trim().isEmpty) {
+      _nomeFocusNode.requestFocus();
+      _mostrarErro('Informe o nome impresso no cartão');
+      return false;
     }
 
-    try {
-      final email = await AuthStorage.getUserEmail();
-      final setupIntent = await Stripe.instance.confirmSetupIntent(
-        paymentIntentClientSecret: _clientSecret!,
-        params: PaymentMethodParams.card(
-          paymentMethodData: PaymentMethodData(
-            billingDetails: BillingDetails(name: _nomeCartaoController.text.trim(), email: email),
+    // Libera o foco de qualquer campo Flutter e fecha o teclado antes de abrir a modal
+    FocusScope.of(context).unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
+    _nomeFocusNode.unfocus();
+
+    // Pequena pausa para garantir que o Android IME desconectou do campo do formulário
+    await Future.delayed(const Duration(milliseconds: 120));
+    if (!mounted) return false;
+
+    CardFieldInputDetails? tempCard = _card;
+    var enviando = false;
+    String? erroModal;
+
+    final confirmou = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.cardWhite,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
+          padding: EdgeInsets.only(
+            left: 20,
+            right: 20,
+            top: 20,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Dados do cartão',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close, color: AppColors.textSecondary),
+                      onPressed: enviando ? null : () => Navigator.pop(ctx, false),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                if (kIsWeb)
+                  WebPaymentElement(
+                    clientSecret: _clientSecret!,
+                    onCardChanged: (d) => setSheet(() {
+                      tempCard = d;
+                      erroModal = null;
+                    }),
+                  )
+                else
+                  CardFormField(
+                    countryCode: 'BR',
+                    enablePostalCode: false,
+                    style: CardFormStyle(
+                      borderColor: AppColors.divider,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      textColor: AppColors.textPrimary,
+                      placeholderColor: AppColors.textSecondary,
+                      cursorColor: AppColors.primaryRed,
+                    ),
+                    onCardChanged: (d) => setSheet(() {
+                      tempCard = d;
+                      erroModal = null;
+                    }),
+                  ),
+              if (erroModal != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  erroModal!,
+                  style: const TextStyle(color: AppColors.primaryRed, fontSize: 13),
+                ),
+              ],
+              const SizedBox(height: 20),
+              ElevatedButton(
+                onPressed: (tempCard?.complete ?? false) && !enviando
+                    ? () async {
+                        setSheet(() {
+                          enviando = true;
+                          erroModal = null;
+                        });
+                        try {
+                          final email = await AuthStorage.getUserEmail();
+                          if (kIsWeb) {
+                            salvarContextoRedirect({
+                              'planoId': ?_planoId,
+                              'planoNome': ?_planoNome,
+                              'empresaId': ?_empresaId,
+                            });
+                            await confirmWebSetupIntent(clientSecret: _clientSecret!);
+                            _setupIntentIdConfirmado = _clientSecret!.split('_secret_').first;
+                          } else {
+                            final setupIntent = await Stripe.instance.confirmSetupIntent(
+                              paymentIntentClientSecret: _clientSecret!,
+                              params: PaymentMethodParams.card(
+                                paymentMethodData: PaymentMethodData(
+                                  billingDetails: BillingDetails(
+                                    name: _nomeCartaoController.text.trim(),
+                                    email: email,
+                                  ),
+                                ),
+                              ),
+                            );
+                            _paymentMethodId = setupIntent.paymentMethodId;
+                            _setupIntentIdConfirmado = setupIntent.id;
+                          }
+                          _card = tempCard;
+                          if (ctx.mounted) Navigator.pop(ctx, true);
+                        } on StripeException catch (e) {
+                          setSheet(() {
+                            enviando = false;
+                            erroModal = e.error.localizedMessage ?? 'Erro ao processar o cartão';
+                          });
+                        } catch (e) {
+                          setSheet(() {
+                            enviando = false;
+                            erroModal = 'Não foi possível processar o cartão. Tente novamente.';
+                          });
+                        }
+                      }
+                    : null,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primaryRed,
+                  disabledBackgroundColor: AppColors.divider,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                child: enviando
+                    ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                      )
+                    : const Text(
+                        'Salvar e continuar',
+                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                      ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Seus dados de pagamento são criptografados com segurança pelo Stripe.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+              ),
+            ],
           ),
         ),
-      );
-      _paymentMethodId = setupIntent.paymentMethodId;
-      await _enviarAssinatura(paymentMethodId: _paymentMethodId);
-    } on StripeException catch (e) {
-      if (!mounted) return;
-      setState(() => _isSubmitting = false);
-      _mostrarErro(e.error.localizedMessage ?? 'Erro ao processar o cartão');
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _isSubmitting = false);
-      debugPrint('Cartão: $e');
-      _mostrarErro('Não foi possível processar o cartão. Tente novamente.');
+      ),
+    ),
+  );
+
+    if (confirmou == true) {
+      setState(() {});
+      return true;
     }
+    return false;
   }
 
   Future<void> _enviarAssinatura({String? paymentMethodId, String? setupIntentId}) async {
@@ -724,30 +856,22 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () {
-        FocusManager.instance.primaryFocus?.unfocus();
-        _cardFormController.blur(); 
-      },
-      behavior: HitTestBehavior.translucent,
-      // Impede sair no meio da confirmação do cartão / criação da assinatura.
-      child: PopScope(
-        canPop: !_isSubmitting,
-        child: Scaffold(
-          backgroundColor: AppColors.background,
-          appBar: AppBar(
-            title: const Text('Pagamento'),
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back),
-              onPressed: _isSubmitting ? null : () => Navigator.pop(context),
-            ),
+    return PopScope(
+      canPop: !_isSubmitting,
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(
+          title: const Text('Pagamento'),
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: _isSubmitting ? null : () => Navigator.pop(context),
           ),
-          body: _isLoading
-              ? const Center(child: CircularProgressIndicator(color: AppColors.primaryRed))
-              : _errorMessage != null
-                  ? _buildErro()
-                  : _buildFormulario(),
         ),
+        body: _isLoading
+            ? const Center(child: CircularProgressIndicator(color: AppColors.primaryRed))
+            : _errorMessage != null
+                ? _buildErro()
+                : _buildFormulario(),
       ),
     );
   }
@@ -799,6 +923,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
         if (isDesktop && _plano != null) {
           return SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: const EdgeInsets.all(24),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -816,6 +941,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
         }
 
         return SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsets.all(24),
           child: Center(
             child: ConstrainedBox(
@@ -1154,7 +1280,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
       );
     }
 
-    final nomePreenchido = _nomeCartaoController.text.trim().isNotEmpty;
+    final cartaoConfirmado = _setupIntentIdConfirmado != null || _paymentMethodId != null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1163,43 +1289,100 @@ class _PaymentScreenState extends State<PaymentScreen> {
           focusNode: _nomeFocusNode,
           controller: _nomeCartaoController,
           textCapitalization: TextCapitalization.words,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) {
+            _nomeFocusNode.unfocus();
+            _abrirModalCartao();
+          },
           onChanged: (_) => setState(() {}),
           decoration: const InputDecoration(
-              labelText: 'Nome impresso no cartão', border: OutlineInputBorder()),
-        ),
-        const SizedBox(height: 16),
-        GestureDetector(
-          onTap: () {
-            if (!nomePreenchido) {
-              _nomeFocusNode.requestFocus();
-            }
-          },
-          child: AbsorbPointer(
-            absorbing: !nomePreenchido,
-            child: kIsWeb
-                ? WebPaymentElement(
-                    clientSecret: _clientSecret!,
-                    onCardChanged: (details) => setState(() => _card = details),
-                  )
-                : CardFormField(
-                    countryCode: 'BR',
-                    controller: _cardFormController,
-                    enablePostalCode: false,
-                    style: CardFormStyle(
-                      borderColor: AppColors.divider,
-                      borderRadius: 12,
-                      borderWidth: 1,
-                      textColor: AppColors.textPrimary,
-                      placeholderColor: AppColors.textSecondary,
-                      cursorColor: AppColors.primaryRed,
-                    ),
-                    onCardChanged: (details) => setState(() => _card = details),
-                  ),
+            labelText: 'Nome impresso no cartão',
+            border: OutlineInputBorder(),
           ),
         ),
+        const SizedBox(height: 16),
+        if (!cartaoConfirmado)
+          InkWell(
+            onTap: _isSubmitting ? null : _abrirModalCartao,
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              decoration: BoxDecoration(
+                border: Border.all(color: AppColors.divider),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.credit_card, color: AppColors.primaryRed),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Dados do cartão',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Número, validade e CVC',
+                          style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right, color: AppColors.textSecondary),
+                ],
+              ),
+            ),
+          )
+        else
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: AppColors.primaryRed.withValues(alpha: 0.05),
+              border: Border.all(color: AppColors.primaryRed.withValues(alpha: 0.3)),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.check_circle, color: Colors.green),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Cartão validado',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        _card != null && (_card?.last4?.isNotEmpty ?? false)
+                            ? '${_card?.brand ?? "Cartão"} final ${_card?.last4}'
+                            : 'Dados salvos com segurança',
+                        style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  onPressed: _isSubmitting ? null : _abrirModalCartao,
+                  child: const Text('Alterar', style: TextStyle(color: AppColors.primaryRed)),
+                ),
+              ],
+            ),
+          ),
         const SizedBox(height: 8),
-        const Text('Seus dados de pagamento são processados com segurança pelo Stripe.',
-            style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+        const Text(
+          'Seus dados de pagamento são processados com segurança pelo Stripe.',
+          style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+        ),
       ],
     );
   }
