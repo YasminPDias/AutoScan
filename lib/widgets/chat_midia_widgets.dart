@@ -278,6 +278,8 @@ class ImageViewerPage extends StatelessWidget {
               imageUrl: url,
               cacheKey: cacheKey,
               fit: BoxFit.contain,
+              width: double.infinity,
+              height: double.infinity,
               placeholder: (_, _) => placeholderWidget,
               errorWidget: (_, _, _) => errorWidget,
             ),

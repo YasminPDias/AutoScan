@@ -68,11 +68,20 @@ class _WebChatImageWidget extends StatefulWidget {
 class _WebChatImageWidgetState extends State<_WebChatImageWidget> {
   bool _hasError = false;
   bool _isLoaded = false;
-  late final String _viewType;
+  late String _viewType;
+
+  String _buildViewType(String url, BoxFit fit) {
+    final encoded = base64Url.encode(utf8.encode(url)).replaceAll('=', '');
+    return 'chat-media-img-${fit.name}-$encoded';
+  }
 
   @override
   void initState() {
     super.initState();
+    _initWidget();
+  }
+
+  void _initWidget() {
     final normalized = widget.url;
     if (_failedChatImageUrls.contains(normalized)) {
       _hasError = true;
@@ -84,36 +93,44 @@ class _WebChatImageWidgetState extends State<_WebChatImageWidget> {
       _isLoaded = true;
     }
 
-    final encoded = base64Url.encode(utf8.encode(normalized)).replaceAll('=', '');
-    _viewType = 'chat-media-img-$encoded';
+    _viewType = _buildViewType(normalized, widget.fit);
 
     _atualizarTapListener();
-    _registerFactory(normalized);
+    _registerFactory(normalized, widget.fit);
   }
 
   @override
   void didUpdateWidget(covariant _WebChatImageWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.onTap != widget.onTap) {
+    if (oldWidget.url != widget.url || oldWidget.fit != widget.fit) {
+      if (oldWidget.onTap != null && _viewType.isNotEmpty) {
+        if (_chatImageTapListeners[_viewType] == oldWidget.onTap) {
+          _chatImageTapListeners.remove(_viewType);
+        }
+      }
+      _initWidget();
+    } else if (oldWidget.onTap != widget.onTap) {
       _atualizarTapListener();
     }
   }
 
   @override
   void dispose() {
-    _chatImageTapListeners.remove(_viewType);
+    if (widget.onTap != null && _viewType.isNotEmpty) {
+      if (_chatImageTapListeners[_viewType] == widget.onTap) {
+        _chatImageTapListeners.remove(_viewType);
+      }
+    }
     super.dispose();
   }
 
   void _atualizarTapListener() {
     if (widget.onTap != null && _viewType.isNotEmpty) {
       _chatImageTapListeners[_viewType] = widget.onTap!;
-    } else {
-      _chatImageTapListeners.remove(_viewType);
     }
   }
 
-  void _registerFactory(String normalized) {
+  void _registerFactory(String normalized, BoxFit fit) {
     if (_registeredChatImageFactories.contains(_viewType)) {
       if (_failedChatImageUrls.contains(normalized)) {
         _hasError = true;
@@ -125,15 +142,24 @@ class _WebChatImageWidgetState extends State<_WebChatImageWidget> {
 
     _registeredChatImageFactories.add(_viewType);
     final viewTypeKey = _viewType;
+    final cssFit = _toCssObjectFit(fit);
 
     ui_web.platformViewRegistry.registerViewFactory(viewTypeKey, (int viewId) {
       final image = html.ImageElement()
         ..src = normalized
         ..style.width = '100%'
         ..style.height = '100%'
-        ..style.objectFit = _toCssObjectFit(widget.fit)
-        ..style.display = 'block'
-        ..style.cursor = 'pointer';
+        ..style.objectFit = cssFit
+        ..style.objectPosition = 'center'
+        ..style.margin = '0'
+        ..style.padding = '0'
+        ..style.display = 'block';
+
+      if (widget.onTap != null) {
+        image.style.cursor = 'pointer';
+      } else {
+        image.style.cursor = 'default';
+      }
 
       image.draggable = false;
       image.referrerPolicy = 'no-referrer';
@@ -167,9 +193,12 @@ class _WebChatImageWidgetState extends State<_WebChatImageWidget> {
       });
 
       image.onClick.listen((e) {
-        e.preventDefault();
-        e.stopPropagation();
-        _chatImageTapListeners[viewTypeKey]?.call();
+        final listener = _chatImageTapListeners[viewTypeKey];
+        if (listener != null) {
+          e.preventDefault();
+          e.stopPropagation();
+          listener();
+        }
       });
 
       return image;
