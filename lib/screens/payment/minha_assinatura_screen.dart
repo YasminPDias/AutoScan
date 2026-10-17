@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:autex/models/item_historico.dart';
 import 'package:autex/models/resultado_assinatura.dart';
 import 'package:autex/screens/payment/renovacao_screen.dart';
+import 'package:autex/screens/payment/troca_pagamento_flow.dart';
 import 'package:autex/services/auth_storage.dart';
 import 'package:autex/services/payment/pagamento_service.dart';
 import 'package:autex/theme/app_colors.dart';
@@ -141,6 +142,19 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
       ),
     );
     if (renovou == true && mounted) await _carregar();
+  }
+
+  Future<void> _gerenciarPagamento() async {
+    final s = _status;
+    if (s == null) return;
+    await TrocaPagamentoFlow.gerenciar(
+      context,
+      status: s,
+      empresaId: widget.empresaId,
+    );
+    // Recarrega mesmo em erro: TROCA_PENDENTE/METODO_JA_ATIVO indicam que o
+    // estado exibido estava desatualizado.
+    if (mounted) await _carregar();
   }
 
   Future<void> _abrir(String url) async {
@@ -315,9 +329,33 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
           const SizedBox(height: 20),
           _linha(Icons.event, 'Vencimento', _data(s.proximoVencimento)),
           if (s.metodoPagamento != null)
-            _linha(s.metodoPagamento!.icone, 'Pagamento', s.metodoPagamento!.label),
+            _linha(
+              s.metodoPagamento!.icone,
+              s.trocaMetodoAgendada ? 'Pagamento atual' : 'Pagamento',
+              s.metodoPagamento == MetodoPagamento.cartao && s.cartao != null
+                  ? s.cartao!.descricao
+                  : s.metodoPagamento!.label,
+            ),
+          if (s.trocaMetodoAgendada)
+            _linha(
+              s.metodoPagamentoAgendado!.icone,
+              'A partir de ${_data(s.proximoVencimento)}',
+              s.metodoPagamentoAgendado!.label,
+            ),
 
-          if (s.cancelamentoAgendado) ...[
+          if (s.trocaMetodoAgendada) ...[
+            const SizedBox(height: 16),
+            _aviso(
+              Icons.swap_horiz,
+              s.metodoPagamentoAgendado == MetodoPagamento.boleto
+                  ? 'Troca para boleto agendada. Seu acesso continua até '
+                      '${_data(s.proximoVencimento)}; a partir daí a renovação '
+                      'não é mais automática e o boleto precisa ser pago para '
+                      'manter o acesso.'
+                  : 'Troca para cartão agendada. A partir de '
+                      '${_data(s.proximoVencimento)} a renovação será automática.',
+            ),
+          ] else if (s.cancelamentoAgendado) ...[
             const SizedBox(height: 16),
             _aviso(
               Icons.info_outline,
@@ -343,11 +381,9 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
   }
 
   /// Cartão recorrente se renova sozinho — avisar nesse caso só geraria
-  /// dúvida ("preciso fazer algo?").
-  bool get _naoRenovaSozinho {
-    final s = _status!;
-    return s.metodoPagamento != MetodoPagamento.cartao || s.cancelamentoAgendado;
-  }
+  /// dúvida ("preciso fazer algo?"). Considera a troca agendada: quem vai
+  /// para o boleto precisa renovar; quem vai para o cartão, não.
+  bool get _naoRenovaSozinho => !_status!.renovaAutomaticamente;
 
   Widget _buildTagStatus(StatusPagamento s) {
     final (texto, cor) = switch (s.status) {
@@ -451,6 +487,7 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
     final s = _status!;
     final podeRenovar = _naoRenovaSozinho && s.status != StatusAssinatura.pendente;
     final podeCancelar = s.temAcesso && !s.cancelamentoAgendado;
+    final podeGerenciarPagamento = TrocaPagamentoFlow.podeGerenciar(s);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -467,6 +504,14 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
                 style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
           ),
         const SizedBox(height: 10),
+        if (podeGerenciarPagamento) ...[
+          _botaoSecundario(
+            icone: Icons.account_balance_wallet_outlined,
+            texto: 'Gerenciar forma de pagamento',
+            onPressed: _gerenciarPagamento,
+          ),
+          const SizedBox(height: 10),
+        ],
         OutlinedButton(
           onPressed: () => Navigator.pushNamed(context, '/plans'),
           style: OutlinedButton.styleFrom(
@@ -486,6 +531,23 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
           ),
         ],
       ],
+    );
+  }
+
+  Widget _botaoSecundario({
+    required IconData icone,
+    required String texto,
+    required VoidCallback onPressed,
+  }) {
+    return OutlinedButton.icon(
+      onPressed: onPressed,
+      icon: Icon(icone, size: 18, color: AppColors.primaryRed),
+      label: Text(texto, style: const TextStyle(color: AppColors.textPrimary)),
+      style: OutlinedButton.styleFrom(
+        side: const BorderSide(color: AppColors.divider),
+        padding: const EdgeInsets.symmetric(vertical: 15),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
     );
   }
 

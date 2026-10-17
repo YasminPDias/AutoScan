@@ -40,10 +40,12 @@ class ChatService {
     required String token,
     int pagina = 1,
     int porPagina = 10,
+    String? tipo,
   }) async {
     try {
+      final tipoParam = (tipo != null && tipo.isNotEmpty) ? '&tipo=$tipo' : '';
       final response = await ApiClient.get(
-        '/conversas/atendente/me?pagina=$pagina&porPagina=$porPagina',
+        '/conversas/atendente/me?pagina=$pagina&porPagina=$porPagina$tipoParam',
         token: token,
       );
       if (response.statusCode == 200) {

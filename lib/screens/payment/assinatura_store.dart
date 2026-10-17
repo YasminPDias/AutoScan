@@ -39,12 +39,12 @@ class AssinaturaStore {
   ///
   /// Só para quem NÃO renova sozinho: cartão recorrente se vira, e avisar
   /// nesse caso só gera confusão ("preciso fazer algo?" — não precisa).
+  /// Considera a troca agendada de método: quem vai para o boleto precisa
+  /// renovar mesmo estando no cartão hoje.
   bool get precisaRenovar {
     final s = status.value;
     if (s == null || !s.temAcesso) return false;
-    if (s.metodoPagamento == MetodoPagamento.cartao && !s.cancelamentoAgendado) {
-      return false; // renova automático
-    }
+    if (s.renovaAutomaticamente) return false;
     final dias = diasParaVencer;
     return dias != null && dias <= 7;
   }

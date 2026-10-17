@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -358,11 +357,17 @@ class _SolicitarEsquemaScreenState extends State<SolicitarEsquemaScreen> {
                         child: TextFormField(
                           controller: _motorController,
                           decoration: InputDecoration(
-                            labelText: 'Motor (Opcional)',
+                            labelText: 'Motor *',
                             hintText: 'Ex: 1.6 8V',
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
                           ),
+                          validator: (value) {
+                            if (value == null || value.trim().isEmpty) {
+                              return 'Motor é obrigatório';
+                            }
+                            return null;
+                          },
                         ),
                       ),
                     ],
@@ -371,11 +376,17 @@ class _SolicitarEsquemaScreenState extends State<SolicitarEsquemaScreen> {
                   TextFormField(
                     controller: _injecaoController,
                     decoration: InputDecoration(
-                      labelText: 'Injeção (Opcional)',
+                      labelText: 'Injeção *',
                       hintText: 'Ex: Bosch ME17.5.26',
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
                     ),
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) {
+                        return 'Injeção é obrigatória';
+                      }
+                      return null;
+                    },
                   ),
                   const SizedBox(height: 20),
                   TextFormField(

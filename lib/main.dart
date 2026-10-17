@@ -6,6 +6,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'firebase_options.dart';
 import 'theme/app_theme.dart';
 import 'screens/login/login_screen.dart';
+import 'screens/login/esqueci_senha_screen.dart';
 import 'screens/register/register_screen.dart';
 import 'screens/home/home_screen.dart';
 import 'screens/dashboard/dashboard_screen.dart';
@@ -94,7 +95,11 @@ class _AutexAppState extends State<AutexApp> {
   }
 
   Future<void> _checkSession() async {
-    if (_currentRoute == '/login' || _redirectingToLogin) return;
+    if (_currentRoute == '/login' ||
+        _currentRoute == '/forgot-password' ||
+        _redirectingToLogin) {
+      return;
+    }
 
     final loggedIn = await AuthStorage.isLoggedIn();
     if (loggedIn || !mounted || _currentRoute == '/login') return;
@@ -138,6 +143,7 @@ class _AutexAppState extends State<AutexApp> {
       ),
       routes: {
         '/login': (context) => const LoginScreen(),
+        '/forgot-password': (context) => const EsqueciSenhaScreen(),
         '/register': (context) => const RegisterScreen(),
         '/home': (context) => const HomeScreen(),
         '/dashboard': (context) => const DashboardScreen(),

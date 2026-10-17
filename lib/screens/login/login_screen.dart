@@ -450,7 +450,24 @@ class _LoginScreenState extends State<LoginScreen> {
                               : const Text('Entrar'),
                         ),
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: _isLoading
+                            ? null
+                            : () => Navigator.pushNamed(
+                                  context,
+                                  '/forgot-password',
+                                ),
+                        child: const Text(
+                          'Esqueci minha senha',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primaryRed,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [

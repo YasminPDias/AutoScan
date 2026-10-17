@@ -82,10 +82,9 @@ class CardAssinatura extends StatelessWidget {
   Widget _buildComAssinatura(StatusPagamento s, bool isFuncionario) {
     final dias = s.proximoVencimento?.difference(DateTime.now()).inDays;
 
-    final naoRenovaSozinho =
-        s.metodoPagamento != MetodoPagamento.cartao || s.cancelamentoAgendado;
+    final naoRenovaSozinho = !s.renovaAutomaticamente;
     final alerta = !s.temAcesso ||
-        s.cancelamentoAgendado ||
+        s.cancelamentoEfetivo ||
         s.empresaStatus == 'SUSPENSA' ||
         (naoRenovaSozinho && dias != null && dias <= 7);
 
@@ -151,7 +150,7 @@ class CardAssinatura extends StatelessWidget {
           ? 'Empresa suspensa — renovar' 
           : 'A assinatura da empresa está suspensa. Fale com o administrador.';
     }
-    if (s.cancelamentoAgendado) {
+    if (s.cancelamentoEfetivo) {
       return 'Cancelada · acesso até ${_data(s.proximoVencimento)}';
     }
     if (!s.temAcesso) {
@@ -163,6 +162,10 @@ class CardAssinatura extends StatelessWidget {
       return dias <= 0
           ? 'Vence hoje · toque para renovar'
           : 'Vence em $dias dia${dias == 1 ? '' : 's'} · toque para renovar';
+    }
+    if (s.trocaMetodoAgendada) {
+      return 'Válida até ${_data(s.proximoVencimento)} · depois via '
+          '${s.metodoPagamentoAgendado!.label.toLowerCase()}';
     }
     return naoRenovaSozinho
         ? 'Válida até ${_data(s.proximoVencimento)}'

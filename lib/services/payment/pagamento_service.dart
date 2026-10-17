@@ -225,9 +225,85 @@ class PagamentoService {
     }
   }
 
+  // ─────────────────── Troca de cartão / forma de pagamento ───────────────────
+
+  /// Substitui o cartão da subscription recorrente.
+  ///
+  /// O SetupIntent precisa estar CONFIRMADO antes da chamada — o backend
+  /// recusa SetupIntent incompleto ou de outro Customer. Não gera cobrança
+  /// nem mexe no vencimento.
+  static Future<Map<String, dynamic>> trocarCartao({
+    required String token,
+    required String setupIntentId,
+    String? empresaId,
+  }) async {
+    try {
+      final response = await ApiClient.post(
+        '/pagamentos/trocar-cartao',
+        token: token,
+        body: {
+          'setupIntentId': setupIntentId,
+          if (empresaId != null) 'empresaId': empresaId,
+        },
+      );
+      loggerService.d('trocarCartao → ${response.statusCode}');
+      if (_ok(response.statusCode) || response.statusCode == 204) {
+        return {'success': true, 'data': _jsonOuVazio(response.body)};
+      }
+      return _erro(response.body);
+    } catch (e) {
+      loggerService.e('trocarCartao erro: $e');
+      return {'success': false, 'message': 'Erro de conexão: $e'};
+    }
+  }
+
+  /// Migra entre CARTAO e BOLETO sem cancelar a assinatura.
+  ///
+  /// Cartão → boleto vale no próximo ciclo (`metodoPagamentoAgendado`).
+  /// Boleto → cartão exige `setupIntentId` confirmado. PIX é recusado pelo
+  /// backend (METODO_NAO_SUPORTADO).
+  static Future<Map<String, dynamic>> trocarMetodo({
+    required String token,
+    required String metodoPagamento,
+    String? setupIntentId,
+    String? empresaId,
+  }) async {
+    try {
+      final response = await ApiClient.post(
+        '/pagamentos/trocar-metodo',
+        token: token,
+        body: {
+          'metodoPagamento': metodoPagamento,
+          if (setupIntentId != null) 'setupIntentId': setupIntentId,
+          if (empresaId != null) 'empresaId': empresaId,
+        },
+      );
+      loggerService.d('trocarMetodo → ${response.statusCode}');
+      if (_ok(response.statusCode) || response.statusCode == 204) {
+        return {'success': true, 'data': _jsonOuVazio(response.body)};
+      }
+      return _erro(response.body);
+    } catch (e) {
+      loggerService.e('trocarMetodo erro: $e');
+      return {'success': false, 'message': 'Erro de conexão: $e'};
+    }
+  }
+
   // ─────────────────────────── Internos ───────────────────────────
 
   static bool _ok(int status) => status == 200 || status == 201;
+
+  /// As rotas de troca podem responder 204/corpo vazio; o estado real vem
+  /// depois do `/status`.
+  static Map<String, dynamic> _jsonOuVazio(String body) {
+    if (body.trim().isEmpty) return const {};
+    try {
+      final j = jsonDecode(body);
+      return j is Map<String, dynamic> ? j : const {};
+    } catch (_) {
+      return const {};
+    }
+  }
 
   /// A versão anterior extraía SÓ `message` e descartava o resto.
   ///
