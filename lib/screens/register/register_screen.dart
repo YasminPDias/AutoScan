@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import '../../theme/app_colors.dart';
 import '../../services/auth_service.dart';
 import '../../services/auth_storage.dart';
+import '../../services/payment/cobranca_utils.dart';
 import 'email_verificacao_screen.dart'; // ← NOVO
 
 class RegisterScreen extends StatefulWidget {
@@ -410,6 +411,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     TextField(
                       controller: _telefoneController,
                       keyboardType: TextInputType.phone,
+                      inputFormatters: [MaskTextInputFormatter('(00) 00000-0000')],
                       decoration: const InputDecoration(
                         hintText: 'Telefone',
                         prefixIcon: Icon(Icons.phone_outlined),
