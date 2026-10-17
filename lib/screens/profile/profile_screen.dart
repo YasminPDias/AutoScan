@@ -40,6 +40,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     switch (normalized) {
       case 'ADMIN':
         return 'Administrador';
+      case 'ADMIN_EMPRESA':
+      case 'EMPRESA_ADMIN':
+        return 'Adm da Empresa';
+      case 'FUNCIONARIO_EMPRESA':
+        return 'Funcionário';
       case 'ASSISTENTE':
         return 'Assistente';
       case 'CLIENTE':
@@ -241,6 +246,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _loadUserData() async {
+    await AuthStorage.atualizarUsuarioDoServidor();
+    
     final name = await AuthStorage.getUserName();
     final email = await AuthStorage.getUserEmail();
     final photo = await AuthStorage.getUserProfilePhoto();
@@ -470,7 +477,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                const CardAssinatura(),
+                CardAssinatura(userRole: _userRole),
 
                 
                 const SizedBox(height: 32),
@@ -675,7 +682,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                const CardAssinatura(),
+                CardAssinatura(userRole: _userRole),
                 const SizedBox(height: 24),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,

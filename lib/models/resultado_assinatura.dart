@@ -145,31 +145,90 @@ class ResultadoAssinatura {
   DateTime? get expiraEm => boleto?.vencimento ?? pix?.expiraEm;
 }
 
+// ─────────────────────── Cartão registrado ───────────────────────
+
+/// PaymentMethod que o backend tem como default da assinatura.
+///
+/// O backend pode mandar só o id (`paymentMethodId`) ou um objeto com
+/// bandeira/final — o parse aceita os dois para não quebrar quando o
+/// contrato evoluir.
+class CartaoRegistrado {
+  final String? paymentMethodId;
+  final String? bandeira;
+  final String? ultimos4;
+
+  const CartaoRegistrado({this.paymentMethodId, this.bandeira, this.ultimos4});
+
+  static CartaoRegistrado? deJson(Map<String, dynamic> j) {
+    final bruto = j['paymentMethod'] ?? j['cartao'];
+    if (bruto is Map) {
+      final m = Map<String, dynamic>.from(bruto);
+      final card = m['card'] is Map ? Map<String, dynamic>.from(m['card']) : m;
+      return CartaoRegistrado(
+        paymentMethodId: (m['id'] ?? m['paymentMethodId'])?.toString(),
+        bandeira: (card['bandeira'] ?? card['brand'])?.toString(),
+        ultimos4: (card['ultimos4'] ?? card['last4'])?.toString(),
+      );
+    }
+    final id = (bruto ?? j['paymentMethodId'])?.toString();
+    if (id == null || id.isEmpty) return null;
+    return CartaoRegistrado(paymentMethodId: id);
+  }
+
+  /// "Visa •••• 4242" quando há detalhes; senão um texto neutro.
+  String get descricao {
+    if (ultimos4 == null || ultimos4!.isEmpty) return 'Cartão cadastrado';
+    final b = bandeira == null || bandeira!.isEmpty
+        ? 'Cartão'
+        : '${bandeira![0].toUpperCase()}${bandeira!.substring(1)}';
+    return '$b •••• $ultimos4';
+  }
+}
+
 // ─────────────────────── Resposta do /status ───────────────────────
 
 class StatusPagamento {
   final String? assinaturaId;
   final StatusAssinatura status;
   final bool temAcesso;
-  final String? planoChave;          // ← novo
+  final String? motivo;          // OK | SEM_ASSINATURA | VENCIDA | PENDENTE | INADIMPLENTE | CANCELADA
+  final String? origem;          // EMPRESA | PESSOAL
+  final String? empresaId;
+  final String? empresaStatus;   // PENDENTE_PAGAMENTO | ATIVA | SUSPENSA
+  final bool podeGerenciar;
+  final String? planoNome;
+  final String? planoChave;
   final String? planoAgendadoChave;
   final String? planoAgendadoNome;
   final MetodoPagamento? metodoPagamento;
+
+  /// Método que passa a valer depois de [proximoVencimento]. O vigente
+  /// continua sendo [metodoPagamento] até o webhook confirmar a cobrança.
+  final MetodoPagamento? metodoPagamentoAgendado;
   final DateTime? proximoVencimento;
   final bool cancelamentoAgendado;
   final String? urlFatura;
+  final CartaoRegistrado? cartao;
 
   const StatusPagamento({
     this.assinaturaId,
     required this.status,
     required this.temAcesso,
-    this.planoChave,                 // ← novo
+    this.motivo,
+    this.origem,
+    this.empresaId,
+    this.empresaStatus,
+    this.podeGerenciar = true,
+    this.planoNome,
+    this.planoChave,
     this.planoAgendadoChave,
     this.planoAgendadoNome,
     this.metodoPagamento,
+    this.metodoPagamentoAgendado,
     this.proximoVencimento,
     this.cancelamentoAgendado = false,
     this.urlFatura,
+    this.cartao,
   });
 
   factory StatusPagamento.deJson(Map<String, dynamic> j) {
@@ -177,13 +236,50 @@ class StatusPagamento {
       assinaturaId: j['assinaturaId']?.toString(),
       status: StatusAssinaturaX.deApi(j['status']?.toString()),
       temAcesso: j['temAcesso'] == true,
-      planoChave: j['planoChave']?.toString(),        // ← novo
+      motivo: j['motivo']?.toString(),
+      origem: j['origem']?.toString(),
+      empresaId: j['empresaId']?.toString(),
+      empresaStatus: j['empresaStatus']?.toString(),
+      podeGerenciar: j['podeGerenciar'] as bool? ?? true,
+      planoNome: j['planoNome']?.toString(),
+      planoChave: j['planoChave']?.toString(),
       planoAgendadoChave: j['planoAgendadoChave']?.toString(),
       planoAgendadoNome: j['planoAgendadoNome']?.toString(),
       metodoPagamento: MetodoPagamentoX.deApi(j['metodoPagamento']?.toString()),
+      metodoPagamentoAgendado:
+          MetodoPagamentoX.deApi(j['metodoPagamentoAgendado']?.toString()),
       proximoVencimento: DateTime.tryParse(j['proximoVencimento']?.toString() ?? ''),
       cancelamentoAgendado: j['cancelamentoAgendado'] == true,
       urlFatura: j['urlFatura']?.toString(),
+      cartao: CartaoRegistrado.deJson(j),
     );
   }
+
+  // ── Leituras derivadas ──
+  //
+  // Cartão → boleto usa `cancel_at_period_end` no Stripe, então o backend
+  // pode reportar `cancelamentoAgendado` mesmo sem o cliente ter cancelado.
+  // Sem separar os dois casos, a tela diria "Cancelada" para quem só trocou
+  // a forma de pagamento.
+
+  /// Existe troca de forma de pagamento aguardando o próximo ciclo.
+  bool get trocaMetodoAgendada =>
+      metodoPagamentoAgendado != null && metodoPagamentoAgendado != metodoPagamento;
+
+  /// Cancelamento de fato — não o efeito colateral de cartão → boleto.
+  bool get cancelamentoEfetivo => cancelamentoAgendado && !trocaMetodoAgendada;
+
+  /// Método que será usado na próxima cobrança.
+  MetodoPagamento? get metodoProximoCiclo =>
+      trocaMetodoAgendada ? metodoPagamentoAgendado : metodoPagamento;
+
+  /// A próxima cobrança acontece sozinha (subscription no cartão).
+  bool get renovaAutomaticamente {
+    if (trocaMetodoAgendada) return metodoPagamentoAgendado == MetodoPagamento.cartao;
+    return metodoPagamento == MetodoPagamento.cartao && !cancelamentoAgendado;
+  }
+
+  /// Troca de plano ou de método já pendente — o backend recusa outra
+  /// com TROCA_PENDENTE, então a UI nem oferece.
+  bool get temTrocaPendente => planoAgendadoChave != null || trocaMetodoAgendada;
 }

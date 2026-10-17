@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'package:autex/services/empresa/utils/cnpj_validator.dart';
+
 import '../api_client.dart';
 import '../logger_service.dart';
 
@@ -14,7 +16,7 @@ class EmpresaService {
     required String estado,
   }) async {
     try {
-      final cleanCnpj = cnpj.replaceAll(RegExp(r'\D'), '');
+      final cleanCnpj = CnpjValidator.limpar(cnpj);
 
       final response = await ApiClient.post(
         '/empresa',
@@ -35,6 +37,15 @@ class EmpresaService {
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         return {'success': true, 'data': jsonDecode(response.body)};
+      }
+      if (response.statusCode == 409) {
+        final j = jsonDecode(response.body) as Map<String, dynamic>;
+        return {
+          'success': false,
+          'codigo': j['codigo'],
+          'empresaId': j['empresaId'],
+          'message': j['message'],
+        };
       }
       return {
         'success': false,
@@ -86,6 +97,27 @@ class EmpresaService {
       return {'success': false, 'message': _extractError(response.body)};
     } catch (e) {
       loggerService.e('buscarMinhaEmpresa erro: $e');
+      return {'success': false, 'message': 'Erro de conexão: $e'};
+    }
+  }
+
+  /// Empresa que o usuário cadastrou e ainda não pagou.
+  /// 200 → {success: true, data: {id, ..., status}} · 404 → {success: false}
+  static Future<Map<String, dynamic>> buscarPendente({
+    required String token,
+  }) async {
+    try {
+      final response = await ApiClient.get(
+        '/empresa/minha?status=PENDENTE_PAGAMENTO',
+        token: token,
+      );
+      if (response.statusCode == 200) {
+        return {'success': true, 'data': jsonDecode(response.body)};
+      }
+      if (response.statusCode == 404) return {'success': false};
+      return {'success': false, 'message': _extractError(response.body)};
+    } catch (e) {
+      loggerService.e('buscarPendente erro: $e');
       return {'success': false, 'message': 'Erro de conexão: $e'};
     }
   }

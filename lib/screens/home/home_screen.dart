@@ -427,6 +427,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildDesktopLayout(BuildContext context) {
     final role = _userRole.trim().toUpperCase();
     final ehEquipe = role == 'ADMIN' || role == 'ASSISTENTE';
+    final isEmpresa = role == 'ADMIN_EMPRESA' || role == 'FUNCIONARIO_EMPRESA' || role == 'EMPRESA_ADMIN';
 
     return ValueListenableBuilder<StatusPagamento?>(
       valueListenable: AssinaturaStore.instancia.status,
@@ -520,9 +521,10 @@ class _HomeScreenState extends State<HomeScreen> {
               childAspectRatio: 3.4,
               children: [
                 _buildEnhancedFeatureCard(icon: Icons.analytics_outlined, title: 'Diagnóstico Inteligente', description: 'Análise completa e precisa do seu veículo', color: AppColors.primaryRed, onTap: () => Navigator.pushNamed(context, '/diagnostic')),
-                if (ehEquipe || Recursos.libera(Recursos.esquemaEletrico))
+                if (ehEquipe || isEmpresa || Recursos.libera(Recursos.esquemaEletrico))
                   _buildEnhancedFeatureCard(icon: Icons.electrical_services_outlined, title: 'Suporte a Esquema Elétrico', description: 'Solicite diagramas ou suporte para esquema elétrico', color: const Color(0xFFFF8F00), onTap: () => _abrirSuporteEsquema(context)),
-                _buildEnhancedFeatureCard(icon: Icons.description_outlined, title: 'Planos e Assinaturas', description: 'Conheça nossos planos', color: const Color(0xFF388E3C), onTap: () => Navigator.pushNamed(context, '/plans')),
+                if (!isEmpresa)
+                  _buildEnhancedFeatureCard(icon: Icons.description_outlined, title: 'Planos e Assinaturas', description: 'Conheça nossos planos', color: const Color(0xFF388E3C), onTap: () => Navigator.pushNamed(context, '/plans')),
                 _buildEnhancedFeatureCard(icon: Icons.history, title: 'Histórico Completo', description: 'Acesse todos os diagnósticos', color: const Color(0xFFE64A19), onTap: () => Navigator.pushNamed(context, '/history')),
                 if (_userRole.trim().toUpperCase() == 'ADMIN') ...[
                   _buildEnhancedFeatureCard(
@@ -553,7 +555,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final isAdmin = role == 'ADMIN';
     final isAssistente = role == 'ASSISTENTE';
     final isAdminEmpresa = role == 'ADMIN_EMPRESA';
+    final isFuncionarioEmpresa = role == 'FUNCIONARIO_EMPRESA';
     final ehEquipe = isAdmin || isAssistente;
+    final isEmpresa = isAdminEmpresa || isFuncionarioEmpresa || role == 'EMPRESA_ADMIN';
 
     return ValueListenableBuilder<StatusPagamento?>(
       valueListenable: AssinaturaStore.instancia.status,
@@ -616,7 +620,7 @@ class _HomeScreenState extends State<HomeScreen> {
               color: AppColors.primaryRed,
               onTap: () => Navigator.pushNamed(context, '/diagnostic'),
             ),
-            if (ehEquipe || Recursos.libera(Recursos.esquemaEletrico)) ...[
+            if (ehEquipe || isEmpresa || Recursos.libera(Recursos.esquemaEletrico)) ...[
               const SizedBox(height: 12),
               _buildEnhancedFeatureCard(
                 icon: Icons.electrical_services_outlined,
@@ -634,14 +638,16 @@ class _HomeScreenState extends State<HomeScreen> {
               color: const Color(0xFFE64A19),
               onTap: () => Navigator.pushNamed(context, '/history'),
             ),
-            const SizedBox(height: 12),
-            _buildEnhancedFeatureCard(
-              icon: Icons.description_outlined,
-              title: 'Planos e Assinaturas',
-              description: 'Conheça nossos planos',
-              color: const Color(0xFF388E3C),
-              onTap: () => Navigator.pushNamed(context, '/plans'),
-            ),
+            if (!isEmpresa) ...[
+              const SizedBox(height: 12),
+              _buildEnhancedFeatureCard(
+                icon: Icons.description_outlined,
+                title: 'Planos e Assinaturas',
+                description: 'Conheça nossos planos',
+                color: const Color(0xFF388E3C),
+                onTap: () => Navigator.pushNamed(context, '/plans'),
+              ),
+            ],
             if (isAdmin || isAssistente) ...[
               const SizedBox(height: 12),
               _buildEnhancedFeatureCard(

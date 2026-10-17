@@ -216,6 +216,28 @@ class _EmailVerificacaoScreenState extends State<EmailVerificacaoScreen> {
                           color: AppColors.textPrimary,
                         ),
                       ),
+                      TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text.rich(
+                          TextSpan(
+                            text: 'Email errado? ',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.normal,
+                              color: AppColors.textSecondary,
+                            ),
+                            children: [
+                              TextSpan(
+                                text: 'Voltar ao cadastro',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.primaryRed,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                       const SizedBox(height: 32),
 
                       Row(

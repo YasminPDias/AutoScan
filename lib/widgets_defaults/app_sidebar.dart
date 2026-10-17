@@ -34,6 +34,11 @@ class _AppSidebarState extends State<AppSidebar> {
     return role == 'ADMIN' || role == 'ASSISTENTE';
   }
 
+  bool get _isEmpresa {
+    final role = _userRole.trim().toUpperCase();
+    return role == 'ADMIN_EMPRESA' || role == 'FUNCIONARIO_EMPRESA' || role == 'EMPRESA_ADMIN';
+  }
+
   bool get _deveExibirAtendimentos {
     final role = _userRole.trim().toUpperCase();
     if (role == 'ASSISTENTE') return true;
@@ -226,16 +231,25 @@ class _AppSidebarState extends State<AppSidebar> {
                   route: '/diagnostic',
                 ),
                 if (!_isAdminOrAssistente)
-                  RecursoVisivel(
-                    recurso: Recursos.esquemaEletrico,
-                    child: _buildNavItem(
+                  if (_isEmpresa)
+                    _buildNavItem(
                       context,
                       icon: Icons.electrical_services_outlined,
                       activeIcon: Icons.electrical_services,
                       label: 'Esquema Elétrico',
                       route: '/minhas-solicitacoes',
+                    )
+                  else
+                    RecursoVisivel(
+                      recurso: Recursos.esquemaEletrico,
+                      child: _buildNavItem(
+                        context,
+                        icon: Icons.electrical_services_outlined,
+                        activeIcon: Icons.electrical_services,
+                        label: 'Esquema Elétrico',
+                        route: '/minhas-solicitacoes',
+                      ),
                     ),
-                  ),
                 if (widget.currentRoute == '/chat')
                   _buildNavItem(
                     context,
@@ -304,13 +318,14 @@ class _AppSidebarState extends State<AppSidebar> {
                   label: 'Histórico',
                   route: '/history',
                 ),
-                _buildNavItem(
-                  context,
-                  icon: Icons.description_outlined,
-                  activeIcon: Icons.description,
-                  label: 'Planos',
-                  route: '/plans',
-                ),
+                if (_userRole.trim().toUpperCase() != 'FUNCIONARIO_EMPRESA')
+                  _buildNavItem(
+                    context,
+                    icon: Icons.description_outlined,
+                    activeIcon: Icons.description,
+                    label: 'Planos',
+                    route: '/plans',
+                  ),
                 const SizedBox(height: 16),
                 const Divider(),
                 const SizedBox(height: 16),

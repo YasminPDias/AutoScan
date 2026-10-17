@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Política de Privacidade – Autex</title>
+  <meta name="description" content="Política de Privacidade do aplicativo Autex - Sistema Profissional de Diagnóstico Automotivo.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-color: #0f172a;
+      --card-bg: #1e293b;
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --accent: #38bdf8;
+      --border: #334155;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      line-height: 1.7;
+      padding: 32px 16px;
+    }
+
+    .container {
+      max-width: 860px;
+      margin: 0 auto;
+      background-color: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 40px 32px;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4), 0 8px 10px -6px rgba(0, 0, 0, 0.4);
+    }
+
+    header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 24px;
+      margin-bottom: 32px;
+    }
+
+    .badge {
+      display: inline-block;
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 4px 12px;
+      border-radius: 9999px;
+      margin-bottom: 12px;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+    }
+
+    h1 {
+      font-size: 28px;
+      font-weight: 700;
+      color: #ffffff;
+      margin-bottom: 8px;
+    }
+
+    .meta {
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+
+    h2 {
+      font-size: 20px;
+      font-weight: 600;
+      color: #ffffff;
+      margin-top: 36px;
+      margin-bottom: 16px;
+      border-left: 4px solid var(--primary);
+      padding-left: 12px;
+    }
+
+    h3 {
+      font-size: 16px;
+      font-weight: 600;
+      color: #cbd5e1;
+      margin-top: 20px;
+      margin-bottom: 8px;
+    }
+
+    p {
+      margin-bottom: 16px;
+      color: #cbd5e1;
+      font-size: 15px;
+    }
+
+    ul {
+      margin-bottom: 16px;
+      padding-left: 24px;
+      color: #cbd5e1;
+      font-size: 15px;
+    }
+
+    li {
+      margin-bottom: 8px;
+    }
+
+    strong {
+      color: #ffffff;
+    }
+
+    .highlight-box {
+      background: rgba(59, 130, 246, 0.08);
+      border: 1px solid rgba(59, 130, 246, 0.25);
+      border-radius: 8px;
+      padding: 16px;
+      margin: 20px 0;
+    }
+
+    .highlight-box p {
+      margin-bottom: 0;
+      color: #e2e8f0;
+    }
+
+    a {
+      color: var(--accent);
+      text-decoration: none;
+      word-break: break-all;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    footer {
+      margin-top: 48px;
+      padding-top: 32px;
+      border-top: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 14px;
+    }
+
+    .footer-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .footer-logo {
+      height: 38px;
+      width: auto;
+      object-fit: contain;
+    }
+
+    .footer-top p {
+      margin-bottom: 0;
+      color: #cbd5e1;
+      font-size: 14px;
+    }
+
+    .footer-ig {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+      transition: all 0.2s ease;
+    }
+
+    .footer-ig:hover {
+      background: rgba(56, 189, 248, 0.15);
+      border-color: var(--accent);
+      transform: translateY(-2px);
+    }
+
+    .footer-ig img {
+      width: 20px;
+      height: 20px;
+      filter: invert(1);
+    }
+
+    .footer-divider {
+      height: 1px;
+      background: var(--border);
+      margin: 20px 0 28px 0;
+    }
+
+    .footer-bottom {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 24px;
+    }
+
+    .footer-col h4 {
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 600;
+      margin-bottom: 12px;
+    }
+
+    .footer-col p {
+      color: var(--text-muted);
+      font-size: 13px;
+      margin-bottom: 6px;
+    }
+
+    .footer-col a {
+      display: block;
+      color: var(--text-muted);
+      font-size: 13px;
+      margin-bottom: 8px;
+      transition: color 0.2s;
+    }
+
+    .footer-col a:hover {
+      color: var(--accent);
+      text-decoration: underline;
+    }
+
+    .app-store-badge {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 10px;
+      text-decoration: none !important;
+      color: #ffffff !important;
+      width: fit-content;
+      transition: all 0.2s ease;
+    }
+
+    .app-store-badge:hover {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: var(--primary);
+      transform: translateY(-1px);
+    }
+
+    .app-store-badge img {
+      width: 22px;
+      height: 22px;
+      filter: invert(1);
+    }
+
+    .app-store-badge span {
+      display: flex;
+      flex-direction: column;
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.2;
+    }
+
+    .app-store-badge small {
+      font-size: 10px;
+      font-weight: 400;
+      color: var(--text-muted);
+    }
+
+    .footer-col.copyright p {
+      line-height: 1.5;
+    }
+
+    @media (max-width: 600px) {
+      .container {
+        padding: 24px 18px;
+      }
+      h1 {
+        font-size: 22px;
+      }
+      h2 {
+        font-size: 18px;
+      }
+      .footer-top {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .footer-bottom {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <main class="container">
+    <header>
+      <span class="badge">Conformidade LGPD & Google Play</span>
+      <h1>Política de Privacidade – Autex</h1>
+      <p class="meta">
+        <strong>Aplicativo:</strong> Autex (<code>com.autex</code>)<br>
+        <strong>Última atualização:</strong> 16 de outubro de 2026<br>
+        <strong>Responsável:</strong> Autex Diagnóstico Automotivo
+      </p>
+    </header>
+
+    <section>
+      <h2>1. Apresentação e Objetivo</h2>
+      <p>
+        Esta Política de Privacidade tem como objetivo esclarecer, de forma simples e transparente, como o aplicativo <strong>Autex</strong> coleta, trata, armazena, protege e descarta dados pessoais e operacionais, em total conformidade com a <strong>Lei Geral de Proteção de Dados Pessoais (Lei nº 13.709/2018 - LGPD)</strong>, o <strong>Marco Civil da Internet (Lei nº 12.965/2014)</strong> e os requisitos de segurança dos dados da plataforma <strong>Google Play</strong>.
+      </p>
+      <p>
+        Ao instalar e utilizar o Autex, você declara estar ciente e concordar com os termos desta política.
+      </p>
+    </section>
+
+    <section>
+      <h2>2. Dados Coletados e Finalidades</h2>
+      
+      <h3>2.1. Dados Pessoais de Cadastro</h3>
+      <ul>
+        <li><strong>Nome e Sobrenome:</strong> Identificação do titular da conta e personalização do atendimento.</li>
+        <li><strong>Endereço de E-mail:</strong> Chave de login, comunicação sobre a conta, recuperação de senha e comunicados importantes.</li>
+        <li><strong>Número de Telefone/WhatsApp:</strong> Validação de contato, suporte técnico operacional e comunicação sobre solicitações.</li>
+        <li><strong>Senha de Acesso:</strong> Autenticação segura na plataforma. A senha é armazenada de forma irreversível com algoritmos de hash criptográfico seguro (nunca em texto puro).</li>
+        <li><strong>Foto de Perfil (Opcional):</strong> Identificação visual no perfil do aplicativo e no histórico de atendimentos.</li>
+      </ul>
+
+      <h3>2.2. Permissões e Recursos do Dispositivo</h3>
+      <ul>
+        <li><strong>Gravação de Áudio / Microfone (<code>RECORD_AUDIO</code>):</strong> Permite ao usuário gravar e enviar mensagens de voz durante o suporte técnico ou no esclarecimento de dúvidas mecânicas. <em>O microfone é ativado unicamente no momento em que o usuário pressiona o botão de gravação. Não há captura em segundo plano nem escuta contínua.</em></li>
+        <li><strong>Câmera, Galeria de Fotos e Arquivos:</strong> Permite anexar fotos de componentes do veículo, diagramas, esquemas ou painéis automotivos para análise técnica. <em>O aplicativo apenas acessa as imagens selecionadas manualmente pelo usuário.</em></li>
+        <li><strong>Acesso à Internet:</strong> Necessário para comunicação com os servidores em nuvem, sincronização de dados e requisição de esquemas elétricos.</li>
+      </ul>
+
+      <h3>2.3. Pagamentos e Assinaturas</h3>
+      <p>
+        O processamento de planos, cobranças e assinaturas no Autex é operacionalizado com segurança pela plataforma <strong>Stripe</strong> (Stripe Inc.).
+      </p>
+      <div class="highlight-box">
+        <p><strong>Aviso de Segurança Financeira:</strong> O aplicativo Autex <strong>não armazena nem processa diretamente</strong> dados completos de cartões de crédito (como número do cartão, data de expiração ou código CVV). Essas informações são enviadas diretamente aos servidores do Stripe sob certificação <strong>PCI-DSS Nível 1</strong>.</p>
+      </div>
+
+      <h3>2.4. Notificações e Identificadores Técnicos</h3>
+      <ul>
+        <li><strong>Token FCM (Firebase Cloud Messaging):</strong> Identificador temporário fornecido pelo Google Firebase para possibilitar o recebimento de notificações push de suporte, esquemas técnicos disponibilizados e avisos da conta.</li>
+        <li><strong>Logs e Registros de Acesso:</strong> Endereço IP, data, hora e dados técnicos essenciais para fins de segurança e em cumprimento ao Art. 15 da Lei nº 12.965/2014 (Marco Civil da Internet).</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>3. Bases Legais para o Tratamento (LGPD)</h2>
+      <p>O tratamento de dados pessoais no Autex apoia-se nas seguintes hipóteses legais previstas no Artigo 7º da LGPD:</p>
+      <ul>
+        <li><strong>Execução de Contrato (Art. 7º, V):</strong> Para disponibilizar o acesso ao sistema, esquemas automotivos, processamento de planos e assistência contratada.</li>
+        <li><strong>Cumprimento de Obrigação Legal (Art. 7º, II):</strong> Para guarda de registros de acesso conforme o Marco Civil da Internet.</li>
+        <li><strong>Legítimo Interesse (Art. 7º, IX):</strong> Para melhorias de usabilidade, prevenção a fraudes e segurança das conexões.</li>
+        <li><strong>Consentimento (Art. 7º, I):</strong> Para permissões de uso do microfone e seleção de imagens da galeria.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>4. Compartilhamento de Dados com Terceiros</h2>
+      <p>Não comercializamos nem compartilhamos seus dados pessoais com empresas terceiras para fins de publicidade. O compartilhamento ocorre apenas com prestadores essenciais para a operação do aplicativo:</p>
+      <ul>
+        <li><strong>Stripe:</strong> Intermediação de pagamentos e prevenção contra fraudes financeiras.</li>
+        <li><strong>Google Firebase:</strong> Entrega confiável de notificações push e diagnósticos de conectividade.</li>
+        <li><strong>Provedores de Nuvem:</strong> Servidores protegidos por firewalls e criptografia avançada.</li>
+        <li><strong>Autoridades Governamentais:</strong> Somente quando formalmente requisitado por determinação legal ou judicial válida.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>5. Segurança e Armazenamento</h2>
+      <p>
+        Todas as transmissões de dados entre o aplicativo e os nossos servidores utilizam criptografia de ponta a ponta via protocolo <strong>HTTPS (TLS)</strong>. Adotamos padrões rigorosos de segurança da informação para coibir acessos não autorizados, incidentes e vazamento de informações.
+      </p>
+    </section>
+
+    <section>
+      <h2>6. Direitos do Usuário e Exclusão de Conta</h2>
+      <p>Você tem o direito de, a qualquer momento:</p>
+      <ul>
+        <li>Confirmar a existência do tratamento dos seus dados.</li>
+        <li>Solicitar cópia ou correção de dados incompletos ou desatualizados.</li>
+        <li>Revogar consentimentos concedidos anteriormente nas configurações do seu celular (ex.: microfone, notificações).</li>
+        <li><strong>Solicitar a exclusão definitiva da sua conta e remoção dos seus dados pessoais.</strong></li>
+      </ul>
+
+      <div class="highlight-box">
+        <h3>Como solicitar a exclusão de sua conta e dados (Diretriz Google Play):</h3>
+        <p>Para solicitar a exclusão imediata da sua conta do Autex:</p>
+        <p>1. Envie um e-mail para <strong><a href="mailto:suporte@autexcorp.com">suporte@autexcorp.com</a></strong> com o assunto <em>"Exclusão de Conta - Autex"</em> informando o e-mail cadastrado; ou</p>
+        <p>2. Solicite a exclusão diretamente pelo menu de Configurações/Perfil no aplicativo; ou</p>
+        <p>3. Utilize nossa central de atendimento informando seus dados cadastrais.</p>
+        <p style="margin-top: 8px; font-size: 13px; color: #94a3b8;">*Os dados cadastrais serão removidos no prazo de até 15 dias, preservando-se apenas registros exigidos por obrigações legais fiscais ou judiciais.</p>
+      </div>
+    </section>
+
+    <section>
+      <h2>7. Menores de Idade</h2>
+      <p>
+        O aplicativo é voltado para o uso profissional e para maiores de 18 anos. Não coletamos intencionalmente dados de crianças ou adolescentes menores de 13 anos. Caso tome conhecimento de que uma criança forneceu dados pessoais, entre em contato para exclusão imediata.
+      </p>
+    </section>
+
+    <section>
+      <h2>8. Canal de Contato e DPO (Encarregado)</h2>
+      <p>Em caso de dúvidas, reclamações ou sugestões sobre o tratamento de dados pessoais, entre em contato:</p>
+      <ul>
+        <li><strong>E-mail de Suporte / DPO:</strong> <a href="mailto:suporte@autexcorp.com">suporte@autexcorp.com</a></li>
+        <li><strong>Website Oficial:</strong> <a href="https://autex.app.br" target="_blank" rel="noopener">https://autex.app.br</a></li>
+        <li><strong>Plataforma / Aplicativo:</strong> <a href="https://app.autex.app.br" target="_blank" rel="noopener">https://app.autex.app.br</a></li>
+      </ul>
+    </section>
+
+    <!--  FOOTER  -->
+    <footer>
+        <div class="footer-top">
+            <img src="assets/Logo Autex Negativa.png" alt="Autex Logo" class="footer-logo" onerror="this.src='https://autex.app.br/assets/png%20branco.png'; this.onerror=null;">
+            <p>Contate-nos ou nos acompanhe em nossas redes!</p>
+            <a href="https://www.instagram.com/autexcorp/?utm_source=ig_web_button_share_sheet" class="footer-ig" target="_blank" rel="noopener noreferrer" aria-label="Acompanhar a Autex no Instagram">
+                <img src="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/icons/instagram.svg" alt="Instagram">
+            </a>
+        </div>
+        <div class="footer-divider"></div>
+        <div class="footer-bottom">
+            <div class="footer-col footer-apps">
+                <h4>Baixe o app</h4>
+                <a href="#" class="app-store-badge" aria-label="Baixar na App Store">
+                    <img src="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/icons/apple.svg" alt="">
+                    <span><small>Disponível na</small>App Store</span>
+                </a>
+                <a href="#" class="app-store-badge" aria-label="Baixar no Google Play">
+                    <img src="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/icons/google-play.svg" alt="">
+                    <span><small>Disponível no</small>Google Play</span>
+                </a>
+            </div>
+            <div class="footer-col">
+                <h4>Contato</h4>
+                <p>(35) 9932-5228</p>
+                <p>autexcorp@gmail.com.br</p>
+                <p>suporte@autexcorp.com</p>
+            </div>
+            <div class="footer-col">
+                <h4>Políticas de uso e LGPD</h4>
+                <a href="#">Termos de uso</a>
+                <a href="politica-privacidade.html">Políticas de privacidade</a>
+                <a href="#">Políticas de cookies</a>
+            </div>
+            <div class="footer-col copyright">
+                <p>Copyright © 2025 - 2026<br>Autex – Todos os<br>direitos reservados.</p>
+            </div>
+        </div>
+    </footer>
+  </main>
+
+</body>
+</html>

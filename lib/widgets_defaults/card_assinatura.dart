@@ -13,34 +13,40 @@ import 'package:autex/theme/app_colors.dart';
 /// Escuta o AssinaturaStore, então reflete mudanças sem precisar recarregar
 /// a tela — quem assina e volta vê o card atualizado.
 class CardAssinatura extends StatelessWidget {
-  const CardAssinatura({super.key, this.empresaId});
+  const CardAssinatura({super.key, this.empresaId, this.userRole});
 
   final String? empresaId;
+  final String? userRole;
 
   @override
   Widget build(BuildContext context) {
+    final isFuncionario = userRole?.trim().toUpperCase() == 'FUNCIONARIO_EMPRESA';
+
     return ValueListenableBuilder<StatusPagamento?>(
       valueListenable: AssinaturaStore.instancia.status,
       builder: (context, status, _) {
+        final podeGerenciar = AssinaturaStore.instancia.podeGerenciar;
+        final isFuncionario = !podeGerenciar;
+
         return Card(
           margin: EdgeInsets.zero,
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
-            onTap: () async {
-              await Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => MinhaAssinaturaScreen(empresaId: empresaId),
-                ),
-              );
-              // Pode ter cancelado ou renovado lá dentro.
-              await AssinaturaStore.instancia.recarregar(empresaId: empresaId);
-            },
+            onTap: isFuncionario
+                ? null // Funcionário não acessa a tela de cobrança
+                : () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => MinhaAssinaturaScreen(empresaId: empresaId),
+                      ),
+                    );
+                    // Pode ter cancelado ou renovado lá dentro.
+                    await AssinaturaStore.instancia.recarregar(empresaId: empresaId);
+                  },
             child: Padding(
               padding: const EdgeInsets.all(16),
-              child: status == null
-                  ? _buildSemAssinatura()
-                  : _buildComAssinatura(status),
+              child: status == null ? _buildSemAssinatura() : _buildComAssinatura(status, isFuncionario),
             ),
           ),
         );
@@ -73,23 +79,20 @@ class CardAssinatura extends StatelessWidget {
     );
   }
 
-  Widget _buildComAssinatura(StatusPagamento s) {
+  Widget _buildComAssinatura(StatusPagamento s, bool isFuncionario) {
     final dias = s.proximoVencimento?.difference(DateTime.now()).inDays;
 
-    // Cartão recorrente se renova sozinho — alertar nesse caso só gera
-    // dúvida ("preciso fazer algo?"). O alerta é para quem depende de
-    // ação própria: Pix, boleto, ou cartão com cancelamento agendado.
-    final naoRenovaSozinho =
-        s.metodoPagamento != MetodoPagamento.cartao || s.cancelamentoAgendado;
+    final naoRenovaSozinho = !s.renovaAutomaticamente;
     final alerta = !s.temAcesso ||
-        s.cancelamentoAgendado ||
+        s.cancelamentoEfetivo ||
+        s.empresaStatus == 'SUSPENSA' ||
         (naoRenovaSozinho && dias != null && dias <= 7);
 
     final (rotulo, cor) = switch (s.status) {
       StatusAssinatura.ativa when s.temAcesso => ('Ativa', const Color(0xFF2E7D32)),
       StatusAssinatura.pendente => ('Aguardando', const Color(0xFFF9A825)),
       StatusAssinatura.inadimplente => ('Pendência', AppColors.primaryRed),
-      _ => ('Inativa', AppColors.textSecondary),
+      _ => (s.empresaStatus == 'SUSPENSA' ? 'Suspensa' : 'Inativa', AppColors.textSecondary),
     };
 
     return Row(
@@ -106,7 +109,7 @@ class CardAssinatura extends StatelessWidget {
               Row(
                 children: [
                   Text(
-                    s.planoChave ?? 'Assinatura',
+                    s.planoChave ?? s.planoNome ?? 'Assinatura',
                     style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
@@ -136,13 +139,18 @@ class CardAssinatura extends StatelessWidget {
             ],
           ),
         ),
-        Icon(Icons.chevron_right, size: 20, color: Colors.grey.shade400),
+        if (!isFuncionario) Icon(Icons.chevron_right, size: 20, color: Colors.grey.shade400),
       ],
     );
   }
 
   String _subtitulo(StatusPagamento s, int? dias, bool naoRenovaSozinho) {
-    if (s.cancelamentoAgendado) {
+    if (s.empresaStatus == 'SUSPENSA') {
+      return s.podeGerenciar 
+          ? 'Empresa suspensa — renovar' 
+          : 'A assinatura da empresa está suspensa. Fale com o administrador.';
+    }
+    if (s.cancelamentoEfetivo) {
       return 'Cancelada · acesso até ${_data(s.proximoVencimento)}';
     }
     if (!s.temAcesso) {
@@ -154,6 +162,10 @@ class CardAssinatura extends StatelessWidget {
       return dias <= 0
           ? 'Vence hoje · toque para renovar'
           : 'Vence em $dias dia${dias == 1 ? '' : 's'} · toque para renovar';
+    }
+    if (s.trocaMetodoAgendada) {
+      return 'Válida até ${_data(s.proximoVencimento)} · depois via '
+          '${s.metodoPagamentoAgendado!.label.toLowerCase()}';
     }
     return naoRenovaSozinho
         ? 'Válida até ${_data(s.proximoVencimento)}'

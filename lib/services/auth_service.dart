@@ -136,7 +136,6 @@ class AuthService {
       }
 
       loggerService.i('Login realizado com sucesso para: $userEmail');
-      await AssinaturaStore.instancia.carregar();
       return {
         'success': true,
         'token': token,
@@ -716,6 +715,93 @@ class AuthService {
       }
     } catch (e) {
       loggerService.e('Erro de conexão ao reenviar código: $e');
+      return {'success': false, 'message': 'Erro de conexão. Tente novamente.'};
+    }
+  }
+
+  // ════════════════════════════════════════════════════════════════════
+  // Esqueci minha senha — endpoints públicos (sem token)
+  // ════════════════════════════════════════════════════════════════════
+
+  static Future<Map<String, dynamic>> enviarCodigoReset({
+    required String email,
+  }) {
+    loggerService.d('Enviando código de redefinição de senha para: $email');
+    return _postPublico(
+      path: '/auth/senha/codigo',
+      body: {'email': email},
+      mensagemPadrao: 'Erro ao enviar código.',
+    );
+  }
+
+  static Future<Map<String, dynamic>> verificarCodigoReset({
+    required String email,
+    required String codigo,
+  }) {
+    loggerService.d('Verificando código de redefinição para: $email');
+    return _postPublico(
+      path: '/auth/senha/verificar',
+      body: {'email': email, 'codigo': codigo},
+      mensagemPadrao: 'Código inválido.',
+    );
+  }
+
+  static Future<Map<String, dynamic>> redefinirSenha({
+    required String email,
+    required String novaSenha,
+    required String confirmarSenha,
+  }) {
+    loggerService.d('Redefinindo senha para: $email');
+    return _postPublico(
+      path: '/auth/senha/redefinir',
+      body: {
+        'email': email,
+        'novaSenha': novaSenha,
+        'confirmarSenha': confirmarSenha,
+      },
+      mensagemPadrao: 'Erro ao redefinir senha.',
+    );
+  }
+
+  /// POST JSON sem autenticação, retornando `{success, message}`.
+  static Future<Map<String, dynamic>> _postPublico({
+    required String path,
+    required Map<String, dynamic> body,
+    required String mensagemPadrao,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('${ApiConfig.baseUrl}$path'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(body),
+      );
+
+      loggerService.d('Resposta POST $path - Status: ${response.statusCode}');
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return {'success': true, 'message': null};
+      }
+
+      String message = mensagemPadrao;
+      try {
+        final data = jsonDecode(response.body);
+        if (data is Map) {
+          final raw = data['message'] ?? data['error'];
+          // NestJS ValidationPipe devolve `message` como lista
+          if (raw is List && raw.isNotEmpty) {
+            message = raw.join('\n');
+          } else if (raw != null && raw.toString().trim().isNotEmpty) {
+            message = raw.toString();
+          }
+        } else if (data is String && data.trim().isNotEmpty) {
+          message = data;
+        }
+      } catch (_) {
+        if (response.body.isNotEmpty) message = response.body;
+      }
+      return {'success': false, 'message': message};
+    } catch (e) {
+      loggerService.e('Erro de conexão em POST $path: $e');
       return {'success': false, 'message': 'Erro de conexão. Tente novamente.'};
     }
   }

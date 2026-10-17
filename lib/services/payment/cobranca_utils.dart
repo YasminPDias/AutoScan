@@ -25,6 +25,31 @@ class MaskTextInputFormatter extends TextInputFormatter {
   }
 }
 
+class TelefoneInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final digits = newValue.text.replaceAll(RegExp(r'\D'), '');
+    final buffer = StringBuffer();
+    var digitIndex = 0;
+
+    String mask = digits.length <= 10 ? '(00) 0000-0000' : '(00) 00000-0000';
+
+    for (var i = 0; i < mask.length && digitIndex < digits.length; i++) {
+      if (mask[i] == '0') {
+        buffer.write(digits[digitIndex]);
+        digitIndex++;
+      } else {
+        buffer.write(mask[i]);
+      }
+    }
+
+    return TextEditingValue(
+      text: buffer.toString(),
+      selection: TextSelection.collapsed(offset: buffer.length),
+    );
+  }
+}
+
 class UpperCaseTextFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {

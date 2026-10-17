@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:image/image.dart' as img;
+
 import 'dart:convert';
 import 'dart:typed_data';
+
 import '../../theme/app_colors.dart';
 import '../../services/auth_service.dart';
 import '../../services/auth_storage.dart';
@@ -127,7 +129,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final email = _emailController.text.trim();
     final senha = _senhaController.text;
     final confirmarSenha = _confirmarSenhaController.text;
-    final telefone = _telefoneController.text.trim();
+    final telefone = _telefoneController.text.replaceAll(RegExp(r'\D'), '');
     final funcao = _selectedFuncao;
 
     if (nome.isEmpty ||
@@ -193,14 +195,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
       if (!mounted) return;
 
-     if (result['success'] == true) {
+      if (result['success'] == true) {
         if (!mounted) return;
- 
-        Navigator.pushReplacement(
+
+        Navigator.push(
           context,
           MaterialPageRoute(
             builder: (_) => EmailVerificacaoScreen(
-              email: email,  // só precisa do email
+              email: email, // só precisa do email
             ),
           ),
         );

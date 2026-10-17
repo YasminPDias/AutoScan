@@ -20,10 +20,30 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
   // aba "Meus atendimentos"
   bool _isLoading = true;
   String? _errorMessage;
-  List<ConversaModel> _conversas = [];
+  // Todas as conversas já filtradas (tipo da fila + abertas). A paginação é
+  // feita localmente sobre esta lista: o backend pagina sem filtrar por tipo
+  // nem status, então paginar lá gerava páginas com 1 item ou vazias.
+  List<ConversaModel> _todasConversas = [];
   int _paginaAtual = 1;
-  int _totalPaginas = 1;
   static const int _porPagina = 10;
+  static const int _porPaginaApi = 50;
+  static const int _maxPaginasApi = 20;
+
+  int get _totalPaginas {
+    if (_todasConversas.isEmpty) return 1;
+    return (_todasConversas.length / _porPagina).ceil();
+  }
+
+  List<ConversaModel> get _conversas {
+    final inicio = (_paginaAtual - 1) * _porPagina;
+    if (inicio >= _todasConversas.length) return const [];
+    final fim = (inicio + _porPagina).clamp(0, _todasConversas.length);
+    return _todasConversas.sublist(inicio, fim);
+  }
+
+  void _irParaPagina(int pagina) {
+    setState(() => _paginaAtual = pagina.clamp(1, _totalPaginas));
+  }
 
   String _tipoFila = 'DIAGNOSTICO';
   bool _initializedArgs = false;
@@ -65,7 +85,7 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
     if (conversaId == null) return;
     if (tipo != null) ChatReadTracker.registrarTipo(conversaId, tipo);
     setState(() {
-      _conversas = _conversas.map((conv) {
+      _todasConversas = _todasConversas.map((conv) {
         if (conv.id != conversaId) return conv;
         final preview = data['preview']?.toString() ?? '';
         final createdAt = DateFormatter.parseApiDate(data['createdAt']);
@@ -85,7 +105,8 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
     });
   }
 
-  Future<void> _carregarConversas({int pagina = 1}) async {
+  Future<void> _carregarConversas({int? pagina}) async {
+    final paginaDesejada = pagina ?? _paginaAtual;
     setState(() { _isLoading = true; _errorMessage = null; });
     try {
       final token = await AuthStorage.getToken();
@@ -93,37 +114,54 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
         if (mounted) setState(() { _isLoading = false; _errorMessage = 'Sessão expirada.'; });
         return;
       }
-      final result = await ChatService.buscarMinhasConversas(
-        token: token, pagina: pagina, porPagina: _porPagina,
-      );
-      if (!mounted) return;
-      if (result['success'] == true) {
-        final listaCompleta = (result['data'] as List<ConversaModel>);
-        ChatReadTracker.registrarTipos(listaCompleta);
-        final lista = listaCompleta.where((c) {
-          final s = c.status?.toUpperCase() ?? '';
-          final matchTipo = c.tipo == _tipoFila;
-          return matchTipo && s != 'ENCERRADA' && s != 'CONCLUIDA' && s != 'FECHADA';
-        }).toList();
 
-        final naoLidasResult = await ChatService.buscarNaoLidas(token: token);
-        if (naoLidasResult['success'] == true && mounted) {
-          ChatReadTracker.popularDoBackend(
-              (naoLidasResult['data'] as List).cast<Map<String, dynamic>>());
+      // Busca todas as páginas do backend para poder filtrar e paginar
+      // corretamente no cliente.
+      final listaCompleta = <ConversaModel>[];
+      int paginaApi = 1;
+      int totalPaginasApi = 1;
+      do {
+        final result = await ChatService.buscarMinhasConversas(
+          token: token,
+          pagina: paginaApi,
+          porPagina: _porPaginaApi,
+          tipo: _tipoFila,
+        );
+        if (!mounted) return;
+        if (result['success'] != true) {
+          setState(() { _isLoading = false; _errorMessage = result['message']?.toString() ?? 'Erro ao carregar.'; });
+          return;
         }
+        final dados = result['data'] as List<ConversaModel>;
+        listaCompleta.addAll(dados);
+        totalPaginasApi = (result['totalPaginas'] as int?) ?? 1;
+        if (dados.isEmpty) break;
+        paginaApi++;
+      } while (paginaApi <= totalPaginasApi && paginaApi <= _maxPaginasApi);
 
-        final activeIds = lista.map((c) => c.id).toSet();
-        ChatReadTracker.manterApenasPorTipo(activeIds, _tipoFila);
+      ChatReadTracker.registrarTipos(listaCompleta);
+      final lista = listaCompleta.where((c) {
+        final s = c.status?.toUpperCase() ?? '';
+        final matchTipo = c.tipo == _tipoFila;
+        return matchTipo && s != 'ENCERRADA' && s != 'CONCLUIDA' && s != 'FECHADA';
+      }).toList();
 
-        setState(() {
-          _conversas = lista;
-          _paginaAtual = result['pagina'] ?? pagina;
-          _totalPaginas = result['totalPaginas'] ?? 1;
-          _isLoading = false;
-        });
-      } else {
-        setState(() { _isLoading = false; _errorMessage = result['message']?.toString() ?? 'Erro ao carregar.'; });
+      final naoLidasResult = await ChatService.buscarNaoLidas(token: token);
+      if (naoLidasResult['success'] == true && mounted) {
+        ChatReadTracker.popularDoBackend(
+            (naoLidasResult['data'] as List).cast<Map<String, dynamic>>());
       }
+
+      final activeIds = lista.map((c) => c.id).toSet();
+      ChatReadTracker.manterApenasPorTipo(activeIds, _tipoFila);
+
+      if (!mounted) return;
+      setState(() {
+        _todasConversas = lista;
+        // garante que nunca fique numa página que deixou de existir
+        _paginaAtual = paginaDesejada.clamp(1, _totalPaginas);
+        _isLoading = false;
+      });
     } catch (e) {
       if (mounted) setState(() { _isLoading = false; _errorMessage = 'Erro de conexão: $e'; });
     }
@@ -154,7 +192,7 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
       child: Scaffold(
         backgroundColor: AppColors.background,
         appBar: context.isDesktop ? null : AppBar(
-          title: const Text('Atendimentos'),
+          title: Text(_tipoFila == 'ESQUEMA_ELETRICO' ? 'Atend. Esquemas' : 'Atendimentos'),
           leading: IconButton(
             icon: const Icon(Icons.arrow_back),
             onPressed: () {
@@ -200,9 +238,47 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
         padding: EdgeInsets.all(context.isDesktop ? 40 : 20),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (_errorMessage != null) _buildErrorBanner(_errorMessage!, () => _carregarConversas())
-          else if (_conversas.isEmpty) _buildEmpty('Nenhum atendimento encontrado', 'Os chats iniciados pelos clientes aparecerão aqui.')
+          else if (_todasConversas.isEmpty)
+            _buildEmpty(
+              'Nenhum atendimento encontrado',
+              _tipoFila == 'ESQUEMA_ELETRICO'
+                  ? 'Os chamados de esquema elétrico aparecerão aqui.'
+                  : 'Os chats iniciados pelos clientes aparecerão aqui.',
+            )
           else ...[
-            _buildLista(_conversas),
+            if (_conversas.isEmpty) ...[
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 40),
+                  child: Column(
+                    children: [
+                      const Icon(
+                        Icons.find_in_page_outlined,
+                        size: 48,
+                        color: AppColors.textLight,
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Nenhum atendimento nesta página.',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      ElevatedButton.icon(
+                        onPressed: () => _irParaPagina(1),
+                        icon: const Icon(Icons.first_page),
+                        label: const Text('Voltar para a página 1'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ] else ...[
+              _buildLista(_conversas),
+            ],
             if (_totalPaginas > 1) ...[
               const SizedBox(height: 24),
               _buildPaginacao(),
@@ -233,7 +309,7 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
           _buildBotaoPagina(
             icon: Icons.chevron_left,
             onTap: _paginaAtual > 1
-                ? () => _carregarConversas(pagina: _paginaAtual - 1)
+                ? () => _irParaPagina(_paginaAtual - 1)
                 : null,
           ),
           const SizedBox(width: 4),
@@ -244,7 +320,7 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
             return Padding(
               padding: const EdgeInsets.symmetric(horizontal: 2),
               child: InkWell(
-                onTap: isAtual ? null : () => _carregarConversas(pagina: p),
+                onTap: isAtual ? null : () => _irParaPagina(p),
                 borderRadius: BorderRadius.circular(8),
                 child: Container(
                   width: 36,
@@ -276,7 +352,7 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
           _buildBotaoPagina(
             icon: Icons.chevron_right,
             onTap: _paginaAtual < _totalPaginas
-                ? () => _carregarConversas(pagina: _paginaAtual + 1)
+                ? () => _irParaPagina(_paginaAtual + 1)
                 : null,
           ),
         ],
@@ -315,11 +391,26 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
   }
 
   Widget _buildHeader() {
-    final totalNaoLidas = _conversas.where((c) => ChatReadTracker.hasUnread(c.id)).length;
+    final totalNaoLidas = _todasConversas.where((c) => ChatReadTracker.hasUnread(c.id)).length;
     return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-      const Icon(Icons.support_agent, color: AppColors.primaryRed, size: 28),
+      Icon(
+        _tipoFila == 'ESQUEMA_ELETRICO'
+            ? Icons.electrical_services
+            : Icons.support_agent,
+        color: AppColors.primaryRed,
+        size: 28,
+      ),
       const SizedBox(width: 12),
-      const Text('Atendimentos', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
+      Text(
+        _tipoFila == 'ESQUEMA_ELETRICO'
+            ? 'Atend. Esquema Elétrico'
+            : 'Atendimentos',
+        style: const TextStyle(
+          fontSize: 22,
+          fontWeight: FontWeight.bold,
+          color: AppColors.textPrimary,
+        ),
+      ),
       const SizedBox(width: 12),
       if (totalNaoLidas > 0)
         Container(
@@ -375,15 +466,16 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
 
   Widget _buildLista(List<ConversaModel> lista) {
     final total = lista.length;
+    final offset = (_paginaAtual - 1) * _porPagina;
     if (context.isDesktop) {
       final metade = (total / 2).ceil();
       return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(child: Column(children: List.generate(metade, (i) => _buildItemConversa(lista[i], i + 1)))),
+        Expanded(child: Column(children: List.generate(metade, (i) => _buildItemConversa(lista[i], offset + i + 1)))),
         const SizedBox(width: 16),
-        Expanded(child: Column(children: List.generate(total - metade, (i) => _buildItemConversa(lista[metade + i], metade + i + 1)))),
+        Expanded(child: Column(children: List.generate(total - metade, (i) => _buildItemConversa(lista[metade + i], offset + metade + i + 1)))),
       ]);
     }
-    return Column(children: List.generate(total, (i) => _buildItemConversa(lista[i], i + 1)));
+    return Column(children: List.generate(total, (i) => _buildItemConversa(lista[i], offset + i + 1)));
   }
 
   Widget _buildItemConversa(ConversaModel conv, int numero) {

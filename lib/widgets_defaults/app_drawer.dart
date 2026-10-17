@@ -32,6 +32,11 @@ class _AppDrawerState extends State<AppDrawer> {
     return role == 'ADMIN' || role == 'ASSISTENTE';
   }
 
+  bool get _isEmpresa {
+    final role = _userRole.trim().toUpperCase();
+    return role == 'ADMIN_EMPRESA' || role == 'FUNCIONARIO_EMPRESA' || role == 'EMPRESA_ADMIN';
+  }
+
   bool get _deveExibirAtendimentos {
     final role = _userRole.trim().toUpperCase();
     if (role == 'ASSISTENTE') return true;
@@ -254,17 +259,27 @@ class _AppDrawerState extends State<AppDrawer> {
                   },
                 ),
                 if (!_isAdminOrAssistente)
-                  RecursoVisivel(
-                    recurso: Recursos.esquemaEletrico,
-                    child: ListTile(
+                  if (_isEmpresa)
+                    ListTile(
                       leading: const Icon(Icons.electrical_services_outlined),
                       title: const Text('Esquema Elétrico'),
                       onTap: () {
                         Navigator.pop(context);
                         Navigator.pushReplacementNamed(context, '/minhas-solicitacoes');
                       },
+                    )
+                  else
+                    RecursoVisivel(
+                      recurso: Recursos.esquemaEletrico,
+                      child: ListTile(
+                        leading: const Icon(Icons.electrical_services_outlined),
+                        title: const Text('Esquema Elétrico'),
+                        onTap: () {
+                          Navigator.pop(context);
+                          Navigator.pushReplacementNamed(context, '/minhas-solicitacoes');
+                        },
+                      ),
                     ),
-                  ),
                 if (widget.currentRoute == '/chat')
                   ListTile(
                     leading: const Icon(Icons.chat_bubble_outline),
@@ -383,14 +398,15 @@ class _AppDrawerState extends State<AppDrawer> {
                     Navigator.pushReplacementNamed(context, '/history');
                   },
                 ),
-                ListTile(
-                  leading: const Icon(Icons.description_outlined),
-                  title: const Text('Planos'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.pushReplacementNamed(context, '/plans');
-                  },
-                ),
+                if (_userRole.trim().toUpperCase() != 'FUNCIONARIO_EMPRESA')
+                  ListTile(
+                    leading: const Icon(Icons.description_outlined),
+                    title: const Text('Planos'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.pushReplacementNamed(context, '/plans');
+                    },
+                  ),
                 const Divider(),
                 ListTile(
                   leading: const Icon(Icons.person),

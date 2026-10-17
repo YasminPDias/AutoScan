@@ -5,6 +5,9 @@ import '../../theme/app_colors.dart';
 import '../../utils/responsive.dart';
 import '../../services/auth_storage.dart';
 import '../../services/empresa/empresa_service.dart';
+import '../../services/empresa/utils/cnpj_validator.dart';
+import '../../services/empresa/utils/consulta_cnpj_service.dart';
+import '../../services/payment/cobranca_utils.dart';
 
 class GestaoEmpresasTab extends StatefulWidget {
   const GestaoEmpresasTab({super.key});
@@ -123,176 +126,12 @@ class _GestaoEmpresasTabState extends State<GestaoEmpresasTab> {
   }
 
   void _abrirModalCriarEmpresa() {
-    final razaoCtrl = TextEditingController();
-    final fantasiaCtrl = TextEditingController();
-    final cnpjCtrl = TextEditingController();
-    final emailCtrl = TextEditingController();
-    final telefoneCtrl = TextEditingController();
-    final cidadeCtrl = TextEditingController();
-    final estadoCtrl = TextEditingController();
-    bool enviando = false;
-
     showDialog(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setModalState) {
-          return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            title: const Row(
-              children: [
-                Icon(Icons.add_business, color: AppColors.primaryRed),
-                SizedBox(width: 8),
-                Text('Cadastrar Nova Empresa'),
-              ],
-            ),
-            content: SingleChildScrollView(
-              child: SizedBox(
-                width: 450,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: razaoCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Razão Social *',
-                        prefixIcon: Icon(Icons.business),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: fantasiaCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Nome Fantasia',
-                        prefixIcon: Icon(Icons.store),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: cnpjCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'CNPJ *',
-                        prefixIcon: Icon(Icons.badge),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: emailCtrl,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(
-                        labelText: 'E-mail de Contato *',
-                        prefixIcon: Icon(Icons.email),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: telefoneCtrl,
-                      keyboardType: TextInputType.phone,
-                      decoration: const InputDecoration(
-                        labelText: 'Telefone',
-                        prefixIcon: Icon(Icons.phone),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: cidadeCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Cidade *',
-                              prefixIcon: Icon(Icons.location_city),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        SizedBox(
-                          width: 100,
-                          child: TextField(
-                            controller: estadoCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'UF *',
-                              prefixIcon: Icon(Icons.map),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: enviando ? null : () => Navigator.pop(ctx),
-                child: const Text('Cancelar'),
-              ),
-              ElevatedButton(
-                onPressed: enviando
-                    ? null
-                    : () async {
-                        if (razaoCtrl.text.trim().isEmpty ||
-                            cnpjCtrl.text.trim().isEmpty ||
-                            emailCtrl.text.trim().isEmpty ||
-                            cidadeCtrl.text.trim().isEmpty ||
-                            estadoCtrl.text.trim().isEmpty) {
-                          ScaffoldMessenger.of(ctx).showSnackBar(
-                            const SnackBar(
-                              content: Text('Preencha os campos obrigatórios (*).'),
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                          return;
-                        }
-
-                        setModalState(() => enviando = true);
-
-                        final res = await EmpresaService.criar(
-                          token: _token!,
-                          razaoSocial: razaoCtrl.text.trim(),
-                          nomeFantasia: fantasiaCtrl.text.trim(),
-                          cnpj: cnpjCtrl.text.trim(),
-                          emailContato: emailCtrl.text.trim(),
-                          telefone: telefoneCtrl.text.trim(),
-                          cidade: cidadeCtrl.text.trim(),
-                          estado: estadoCtrl.text.trim(),
-                        );
-
-                        if (!mounted) return;
-
-                        if (res['success'] == true) {
-                          Navigator.pop(ctx);
-                          _carregarEmpresas();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Empresa cadastrada com sucesso!'),
-                              backgroundColor: Colors.green,
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                        } else {
-                          setModalState(() => enviando = false);
-                          ScaffoldMessenger.of(ctx).showSnackBar(
-                            SnackBar(
-                              content: Text(res['message'] ?? 'Erro ao cadastrar empresa.'),
-                              backgroundColor: AppColors.statusUrgent,
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                        }
-                      },
-                style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryRed),
-                child: enviando
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                      )
-                    : const Text('Cadastrar', style: TextStyle(color: Colors.white)),
-              ),
-            ],
-          );
-        },
+      barrierDismissible: false,
+      builder: (ctx) => _ModalCriarEmpresaDialog(
+        token: _token,
+        onSucesso: _carregarEmpresas,
       ),
     );
   }
@@ -1124,6 +963,468 @@ class _ModalAdicionarFuncionarioDialogState extends State<_ModalAdicionarFuncion
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Modal para Cadastrar Nova Empresa ────────────────────────────────────────
+
+class _ModalCriarEmpresaDialog extends StatefulWidget {
+  final String? token;
+  final VoidCallback onSucesso;
+
+  const _ModalCriarEmpresaDialog({
+    this.token,
+    required this.onSucesso,
+  });
+
+  @override
+  State<_ModalCriarEmpresaDialog> createState() => _ModalCriarEmpresaDialogState();
+}
+
+class _ModalCriarEmpresaDialogState extends State<_ModalCriarEmpresaDialog> {
+  final _formKey = GlobalKey<FormState>();
+
+  final _cnpjController = TextEditingController();
+  final _razaoSocialController = TextEditingController();
+  final _nomeFantasiaController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _telefoneController = TextEditingController();
+  final _cidadeController = TextEditingController();
+  String? _uf;
+
+  bool _enviando = false;
+  bool _consultandoCnpj = false;
+  String? _ultimoCnpjConsultado;
+  DadosCnpj? _dadosReceita;
+
+  @override
+  void dispose() {
+    _cnpjController.dispose();
+    _razaoSocialController.dispose();
+    _nomeFantasiaController.dispose();
+    _emailController.dispose();
+    _telefoneController.dispose();
+    _cidadeController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _onCnpjChanged(String valor) async {
+    final limpo = CnpjValidator.limpar(valor);
+    if (limpo.length != 14 || !CnpjValidator.isValid(limpo)) return;
+    if (limpo == _ultimoCnpjConsultado) return;
+    _ultimoCnpjConsultado = limpo;
+
+    setState(() => _consultandoCnpj = true);
+    final dados = await ConsultaCnpjService.buscar(limpo);
+    if (!mounted) return;
+
+    if (CnpjValidator.limpar(_cnpjController.text) != limpo) {
+      setState(() => _consultandoCnpj = false);
+      return;
+    }
+
+    setState(() {
+      _consultandoCnpj = false;
+      _dadosReceita = dados;
+      if (dados == null) return;
+
+      void preencher(TextEditingController c, String? v) {
+        if (v != null && v.isNotEmpty) c.text = v;
+      }
+
+      preencher(_razaoSocialController, dados.razaoSocial);
+      preencher(_nomeFantasiaController, dados.nomeFantasia);
+      if (_emailController.text.trim().isEmpty) preencher(_emailController, dados.email);
+      if (_telefoneController.text.trim().isEmpty && dados.telefone != null) {
+        _telefoneController.text = _formatarTelefone(dados.telefone!);
+      }
+      preencher(_cidadeController, dados.cidade);
+      if (dados.uf != null && kUfs.contains(dados.uf)) _uf = dados.uf;
+    });
+  }
+
+  String _formatarTelefone(String digitos) {
+    if (digitos.length == 11) {
+      return '(${digitos.substring(0, 2)}) ${digitos.substring(2, 7)}-${digitos.substring(7)}';
+    }
+    if (digitos.length == 10) {
+      return '(${digitos.substring(0, 2)}) ${digitos.substring(2, 6)}-${digitos.substring(6)}';
+    }
+    return digitos;
+  }
+
+  Future<void> _salvar() async {
+    if (_enviando) return;
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() => _enviando = true);
+
+    try {
+      final token = widget.token ?? await AuthStorage.getToken();
+      if (token == null || token.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Sessão expirada. Faça login novamente.'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+        return;
+      }
+
+      final telefoneLimpo = _telefoneController.text.replaceAll(RegExp(r'\D'), '');
+
+      final res = await EmpresaService.criar(
+        token: token,
+        razaoSocial: _razaoSocialController.text.trim(),
+        nomeFantasia: _nomeFantasiaController.text.trim(),
+        cnpj: CnpjValidator.limpar(_cnpjController.text),
+        emailContato: _emailController.text.trim().toLowerCase(),
+        telefone: telefoneLimpo.isNotEmpty ? telefoneLimpo : null,
+        cidade: _cidadeController.text.trim(),
+        estado: _uf!,
+      );
+
+      if (!mounted) return;
+
+      if (res['success'] == true) {
+        Navigator.pop(context);
+        widget.onSucesso();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Empresa cadastrada com sucesso!'),
+            backgroundColor: Colors.green,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      } else {
+        setState(() => _enviando = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(res['message'] ?? 'Erro ao cadastrar empresa.'),
+            backgroundColor: AppColors.statusUrgent,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _enviando = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Erro ao salvar: $e'),
+            backgroundColor: AppColors.statusUrgent,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  Widget _spinner() => const Padding(
+        padding: EdgeInsets.all(12),
+        child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+      );
+
+  InputDecoration _decoracao(String label, {String? hint, String? helper, Widget? prefix, Widget? suffix}) {
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      helperText: helper,
+      helperMaxLines: 2,
+      prefixIcon: prefix,
+      suffixIcon: suffix,
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: AppColors.primaryRed, width: 2),
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    );
+  }
+
+  Widget _secao(String titulo) => Padding(
+        padding: const EdgeInsets.only(top: 8, bottom: 12),
+        child: Text(
+          titulo,
+          style: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.bold,
+            color: AppColors.textPrimary,
+          ),
+        ),
+      );
+
+  Widget _buildAvisoReceita() {
+    final inativa = !_dadosReceita!.ativa;
+    final cor = inativa ? const Color(0xFFF9A825) : const Color(0xFF388E3C);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: cor.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(inativa ? Icons.warning_amber : Icons.check_circle_outline, color: cor, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              inativa
+                  ? 'Este CNPJ consta como "${_dadosReceita!.situacao}" na Receita. Confira se o número está correto.'
+                  : 'Dados preenchidos a partir da Receita Federal. Confira antes de continuar.',
+              style: const TextStyle(fontSize: 13, color: AppColors.textPrimary, height: 1.3),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560, maxHeight: 720),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Cabeçalho
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+                border: Border(bottom: BorderSide(color: AppColors.divider)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryRed.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(Icons.add_business, color: AppColors.primaryRed),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Cadastrar Nova Empresa',
+                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Preencha os dados ou informe o CNPJ para busca automática',
+                          style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: _enviando ? null : () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+            ),
+
+            // Formulário com scroll
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: AutofillGroup(
+                  child: Form(
+                    key: _formKey,
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _secao('Identificação'),
+                        TextFormField(
+                          controller: _cnpjController,
+                          enabled: !_enviando,
+                          keyboardType: TextInputType.visiblePassword,
+                          textCapitalization: TextCapitalization.characters,
+                          inputFormatters: [CnpjInputFormatter()],
+                          onChanged: _onCnpjChanged,
+                          decoration: _decoracao(
+                            'CNPJ *',
+                            hint: '00.000.000/0000-00',
+                            helper: 'Preenchemos os demais dados automaticamente quando possível.',
+                            prefix: const Icon(Icons.badge_outlined),
+                            suffix: _consultandoCnpj ? _spinner() : null,
+                          ),
+                          validator: (v) {
+                            if (v == null || v.trim().isEmpty) return 'Informe o CNPJ';
+                            if (!CnpjValidator.isValid(v)) return 'CNPJ inválido';
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        if (_dadosReceita != null) _buildAvisoReceita(),
+                        TextFormField(
+                          controller: _razaoSocialController,
+                          enabled: !_enviando,
+                          textCapitalization: TextCapitalization.words,
+                          textInputAction: TextInputAction.next,
+                          decoration: _decoracao(
+                            'Razão Social *',
+                            hint: 'Ex: Oficina Silva LTDA',
+                            prefix: const Icon(Icons.business_outlined),
+                          ),
+                          validator: (v) =>
+                              (v == null || v.trim().isEmpty) ? 'Informe a Razão Social' : null,
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _nomeFantasiaController,
+                          enabled: !_enviando,
+                          textCapitalization: TextCapitalization.words,
+                          textInputAction: TextInputAction.next,
+                          decoration: _decoracao(
+                            'Nome Fantasia (opcional)',
+                            hint: 'Ex: Oficina Silva',
+                            prefix: const Icon(Icons.storefront_outlined),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        _secao('Contato'),
+                        TextFormField(
+                          controller: _emailController,
+                          enabled: !_enviando,
+                          keyboardType: TextInputType.emailAddress,
+                          textInputAction: TextInputAction.next,
+                          autofillHints: const [AutofillHints.email],
+                          decoration: _decoracao(
+                            'E-mail de Contato *',
+                            hint: 'contato@empresa.com',
+                            prefix: const Icon(Icons.email_outlined),
+                          ),
+                          validator: (v) {
+                            final t = (v ?? '').trim();
+                            if (t.isEmpty) return 'Informe o e-mail';
+                            if (!kEmailRegex.hasMatch(t)) return 'E-mail inválido';
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _telefoneController,
+                          enabled: !_enviando,
+                          keyboardType: TextInputType.phone,
+                          textInputAction: TextInputAction.next,
+                          autofillHints: const [AutofillHints.telephoneNumber],
+                          inputFormatters: [TelefoneInputFormatter()],
+                          decoration: _decoracao(
+                            'Telefone',
+                            hint: '(00) 00000-0000',
+                            prefix: const Icon(Icons.phone_outlined),
+                          ),
+                          validator: (v) {
+                            final d = (v ?? '').replaceAll(RegExp(r'\D'), '');
+                            if (d.isNotEmpty && d.length < 10) return 'Telefone incompleto';
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 16),
+                        _secao('Localização'),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: TextFormField(
+                                controller: _cidadeController,
+                                enabled: !_enviando,
+                                textCapitalization: TextCapitalization.words,
+                                textInputAction: TextInputAction.next,
+                                autofillHints: const [AutofillHints.addressCity],
+                                decoration: _decoracao(
+                                  'Cidade *',
+                                  prefix: const Icon(Icons.location_city_outlined),
+                                ),
+                                validator: (v) =>
+                                    (v == null || v.trim().isEmpty) ? 'Informe a cidade' : null,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              flex: 2,
+                              child: DropdownButtonFormField<String>(
+                                key: ValueKey(_uf),
+                                initialValue: _uf,
+                                isExpanded: true,
+                                decoration: _decoracao('UF *', prefix: const Icon(Icons.map_outlined)),
+                                items: kUfs
+                                    .map((u) => DropdownMenuItem(value: u, child: Text(u)))
+                                    .toList(),
+                                onChanged: _enviando ? null : (v) => setState(() => _uf = v),
+                                validator: (v) => (v == null || v.isEmpty) ? 'Selecione' : null,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+            // Rodapé com botões de ação
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(bottom: Radius.circular(16)),
+                border: Border(top: BorderSide(color: AppColors.divider)),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: _enviando ? null : () => Navigator.pop(context),
+                    child: const Text('Cancelar'),
+                  ),
+                  const SizedBox(width: 12),
+                  ElevatedButton(
+                    onPressed: _enviando ? null : _salvar,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primaryRed,
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    child: _enviando
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                          )
+                        : const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.check, size: 18, color: Colors.white),
+                              SizedBox(width: 6),
+                              Text('Cadastrar Empresa',
+                                  style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+                            ],
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

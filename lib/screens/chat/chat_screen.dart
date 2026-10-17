@@ -80,6 +80,7 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _isCarregandoMais = false;
   bool _temMaisMensagens = false;
   int _paginaAtual = 1;
+  DateTime? _ultimoCarregamentoMais;
   static const int _porPagina = 20;
 
   String? _conversaId;
@@ -121,8 +122,16 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _onScroll() {
-    if (_scrollController.position.pixels >=
-        _scrollController.position.maxScrollExtent - 200) {
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    if (pos.maxScrollExtent > 100 &&
+        pos.pixels >= pos.maxScrollExtent - 200 &&
+        !_isCarregandoMais &&
+        _temMaisMensagens) {
+      if (_ultimoCarregamentoMais != null &&
+          DateTime.now().difference(_ultimoCarregamentoMais!).inMilliseconds < 500) {
+        return;
+      }
       _carregarMaisMensagens();
     }
   }
@@ -452,6 +461,7 @@ class _ChatScreenState extends State<ChatScreen> {
     }
 
     setState(() => _isCarregandoMais = true);
+    _ultimoCarregamentoMais = DateTime.now();
 
     final proximaPagina = _paginaAtual + 1;
     final result = await ChatService.buscarMensagens(
@@ -479,7 +489,7 @@ class _ChatScreenState extends State<ChatScreen> {
       setState(() {
         _fundir(novas);
         _paginaAtual = proximaPagina;
-        _temMaisMensagens = proximaPagina < totalPaginas;
+        _temMaisMensagens = novas.isNotEmpty && proximaPagina < totalPaginas;
         _isCarregandoMais = false;
       });
     } else {
@@ -992,46 +1002,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final online = _atendentesOnlineCount > 0;
 
     return AppBar(
-      title: Row(
-        children: [
-          const Text('Chat'),
-          const SizedBox(width: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: online ? const Color(0xFFE8F5E9) : const Color(0xFFF5F5F5),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color:
-                    online ? const Color(0xFF4CAF50) : const Color(0xFFBDBDBD),
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.circle,
-                    size: 8,
-                    color: online
-                        ? const Color(0xFF4CAF50)
-                        : const Color(0xFF9E9E9E)),
-                const SizedBox(width: 4),
-                Text(
-                  online
-                      ? '$_atendentesOnlineCount Atendente${_atendentesOnlineCount > 1 ? 's' : ''} Online'
-                      : 'IA Pronta',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: online
-                        ? const Color(0xFF2E7D32)
-                        : const Color(0xFF616161),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+      title: const Text('Chat'),
       leading: IconButton(
         icon: const Icon(Icons.arrow_back),
         onPressed: () {
