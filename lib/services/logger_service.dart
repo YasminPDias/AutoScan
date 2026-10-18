@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:logger/logger.dart';
 
 /// Serviço centralizado de logging para a aplicação Autex
@@ -34,8 +35,8 @@ class LoggerService {
         colors: true,
         printEmojis: true,
       ),
-      level: Level.debug,
-      filter: ProductionFilter(),
+      level: kReleaseMode ? Level.off : Level.debug,
+      filter: DevelopmentFilter(),
     );
   }
 
@@ -79,8 +80,8 @@ class LoggerService {
         colors: true,
         printEmojis: true,
       ),
-      level: level,
-      filter: ProductionFilter(),
+      level: kReleaseMode ? Level.off : level,
+      filter: DevelopmentFilter(),
     );
   }
 

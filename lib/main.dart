@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'firebase_options.dart';
@@ -8,6 +9,7 @@ import 'theme/app_theme.dart';
 import 'screens/login/login_screen.dart';
 import 'screens/login/esqueci_senha_screen.dart';
 import 'screens/register/register_screen.dart';
+import 'screens/register/email_verificacao_screen.dart';
 import 'screens/home/home_screen.dart';
 import 'screens/dashboard/dashboard_screen.dart';
 import 'screens/profile/profile_screen.dart';
@@ -31,6 +33,7 @@ import 'services/socket_service.dart';
 import 'services/push_service.dart';
 import 'services/chat_read_tracker.dart';
 import 'services/version/version_watcher.dart';
+import 'widgets/auth_guard.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -75,15 +78,27 @@ class AutexApp extends StatefulWidget {
   State<AutexApp> createState() => _AutexAppState();
 }
 
-class _AutexAppState extends State<AutexApp> {
+class _AutexAppState extends State<AutexApp> with WidgetsBindingObserver {
   late final _SessionRouteObserver _routeObserver;
   Timer? _sessionTimer;
   String _currentRoute = '';
   bool _redirectingToLogin = false;
 
+  static bool isPublicRoute(String path) {
+    final cleanPath = path.split('?').first.trim();
+    return cleanPath == '/login' ||
+        cleanPath == '/register' ||
+        cleanPath == '/forgot-password' ||
+        cleanPath == '/esqueci-senha' ||
+        cleanPath == '/verificar-codigo' ||
+        cleanPath == '/verificar-email' ||
+        cleanPath == '/email-verificacao';
+  }
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _currentRoute = widget.initialRoute;
     _routeObserver = _SessionRouteObserver((routeName) {
       _currentRoute = routeName;
@@ -94,14 +109,80 @@ class _AutexAppState extends State<AutexApp> {
     });
   }
 
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _sessionTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Future<bool> didPushRouteInformation(RouteInformation routeInformation) {
+    final uri = routeInformation.uri;
+    final path = uri.path.isEmpty ? '/' : uri.path;
+    return _interceptRouteNavigation(path);
+  }
+
+  @override
+  Future<bool> didPushRoute(String route) {
+    final uri = Uri.parse(route);
+    final path = uri.path.isEmpty ? '/' : uri.path;
+    return _interceptRouteNavigation(path);
+  }
+
+  Future<bool> _interceptRouteNavigation(String path) async {
+    final loggedIn = AuthStorage.isLoggedInSync();
+    final isPublic = isPublicRoute(path);
+
+    // Se NÃO está logado e tentou acessar qualquer rota privada pela barra de endereços
+    if (!loggedIn && !isPublic) {
+      logN.w('Tentativa de acesso não autorizado à rota: $path');
+      if (_currentRoute == '/login') {
+        _restoreBrowserUrl('/login');
+        return true; // Já está no login; cancela push repetido
+      } else {
+        navigatorKey.currentState?.pushNamedAndRemoveUntil(
+          '/login',
+          (route) => false,
+          arguments: const {
+            'mensagemErro': 'Você precisa estar logado para acessar esta página.',
+          },
+        );
+        return true;
+      }
+    }
+
+    // Se JÁ está logado e tentou acessar tela de login/registro
+    if (loggedIn && (path == '/login' || path == '/register' || path == '/forgot-password' || path == '/esqueci-senha')) {
+      if (_currentRoute == '/home') {
+        _restoreBrowserUrl('/home');
+        return true;
+      } else {
+        navigatorKey.currentState?.pushNamedAndRemoveUntil(
+          '/home',
+          (route) => false,
+        );
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  void _restoreBrowserUrl(String route) {
+    if (kIsWeb) {
+      try {
+        SystemNavigator.routeInformationUpdated(uri: Uri.parse(route));
+      } catch (_) {}
+    }
+  }
+
   Future<void> _checkSession() async {
-    if (_currentRoute == '/login' ||
-        _currentRoute == '/forgot-password' ||
-        _redirectingToLogin) {
+    if (isPublicRoute(_currentRoute) || _redirectingToLogin) {
       return;
     }
 
-    final loggedIn = await AuthStorage.isLoggedIn();
+    final loggedIn = AuthStorage.isLoggedInSync();
     if (loggedIn || !mounted || _currentRoute == '/login') return;
 
     _redirectingToLogin = true;
@@ -120,10 +201,116 @@ class _AutexAppState extends State<AutexApp> {
     );
   }
 
-  @override
-  void dispose() {
-    _sessionTimer?.cancel();
-    super.dispose();
+  static Route<dynamic> _buildRoute(RouteSettings settings) {
+    final name = settings.name ?? '/login';
+    final uri = Uri.parse(name);
+    final path = uri.path.isEmpty ? '/' : uri.path;
+
+    Widget page;
+
+    switch (path) {
+      case '/':
+        final loggedIn = AuthStorage.isLoggedInSync();
+        page = loggedIn ? const HomeScreen() : const LoginScreen();
+        break;
+
+      // ─── Telas de Autenticação (Públicas) ──────────────────────────
+      case '/login':
+        page = const LoginScreen();
+        break;
+      case '/forgot-password':
+      case '/esqueci-senha':
+        page = const EsqueciSenhaScreen();
+        break;
+      case '/register':
+        page = const RegisterScreen();
+        break;
+      case '/verificar-codigo':
+      case '/verificar-email':
+      case '/email-verificacao':
+        String email = '';
+        if (settings.arguments is Map) {
+          email = (settings.arguments as Map)['email']?.toString() ?? '';
+        } else if (settings.arguments is String) {
+          email = settings.arguments as String;
+        } else if (uri.queryParameters.containsKey('email')) {
+          email = uri.queryParameters['email']!;
+        }
+        if (email.isEmpty) {
+          page = const LoginScreen();
+        } else {
+          page = EmailVerificacaoScreen(email: email);
+        }
+        break;
+
+      // ─── Telas do Sistema (Privadas / Protegidas) ───────────────────
+      case '/home':
+        page = const HomeScreen();
+        break;
+      case '/dashboard':
+        page = const DashboardScreen();
+        break;
+      case '/profile':
+        page = const ProfileScreen();
+        break;
+      case '/edit-profile':
+        page = const EditProfileScreen();
+        break;
+      case '/history':
+        page = const HistoryScreen();
+        break;
+      case '/diagnostic':
+        page = const DiagnosticScreen();
+        break;
+      case '/diagnostic-result':
+        page = const DiagnosticResultScreen();
+        break;
+      case '/plans':
+        page = const PlansScreen();
+        break;
+      case '/pagamento':
+        page = const PaymentScreen();
+        break;
+      case '/chat':
+        page = const ChatScreen();
+        break;
+      case '/chat-history':
+        page = const ChatHistoryScreen();
+        break;
+      case '/change-password':
+        page = const ChangePasswordScreen();
+        break;
+      case '/empresa/criar':
+        page = const CriarEmpresaScreen();
+        break;
+      case '/empresa/funcionarios':
+        page = const EmpresaFuncionariosScreen();
+        break;
+      case '/admin/users':
+        page = const UsersScreen();
+        break;
+      case '/solicitar-esquema':
+        page = const SolicitarEsquemaScreen();
+        break;
+      case '/minhas-solicitacoes':
+        page = const MinhasSolicitacoesScreen();
+        break;
+
+      default:
+        final loggedIn = AuthStorage.isLoggedInSync();
+        page = loggedIn ? const HomeScreen() : const LoginScreen();
+        break;
+    }
+
+    // Se for uma rota privada, protege também via AuthGuard
+    if (!isPublicRoute(path)) {
+      page = AuthGuard(child: page);
+    }
+
+    return MaterialPageRoute(
+      settings: settings,
+      builder: (_) => page,
+    );
   }
 
   @override
@@ -141,27 +328,65 @@ class _AutexAppState extends State<AutexApp> {
         maintainBottomViewPadding: true,
         child: child ?? const SizedBox.shrink(),
       ),
-      routes: {
-        '/login': (context) => const LoginScreen(),
-        '/forgot-password': (context) => const EsqueciSenhaScreen(),
-        '/register': (context) => const RegisterScreen(),
-        '/home': (context) => const HomeScreen(),
-        '/dashboard': (context) => const DashboardScreen(),
-        '/profile': (context) => const ProfileScreen(),
-        '/edit-profile': (context) => const EditProfileScreen(),
-        '/history': (context) => const HistoryScreen(),
-        '/diagnostic': (context) => const DiagnosticScreen(),
-        '/diagnostic-result': (context) => const DiagnosticResultScreen(),
-        '/plans': (context) => const PlansScreen(),
-        '/pagamento': (context) => const PaymentScreen(),
-        '/chat': (context) => const ChatScreen(),
-        '/chat-history': (context) => const ChatHistoryScreen(),
-        '/change-password': (context) => const ChangePasswordScreen(),
-        '/empresa/criar': (context) => const CriarEmpresaScreen(),
-        '/empresa/funcionarios': (context) => const EmpresaFuncionariosScreen(),
-        '/admin/users': (context) => const UsersScreen(),
-        '/solicitar-esquema': (context) => const SolicitarEsquemaScreen(),
-        '/minhas-solicitacoes': (context) => const MinhasSolicitacoesScreen(),
+      onGenerateInitialRoutes: (initialRouteName) {
+        final uri = Uri.parse(initialRouteName);
+        final path = uri.path.isEmpty ? '/' : uri.path;
+        final loggedIn = AuthStorage.isLoggedInSync();
+
+        if (!loggedIn && !isPublicRoute(path)) {
+          return [
+            MaterialPageRoute(
+              settings: const RouteSettings(name: '/login'),
+              builder: (_) => const LoginScreen(),
+            ),
+          ];
+        }
+
+        if (loggedIn && (path == '/' || isPublicRoute(path))) {
+          return [
+            MaterialPageRoute(
+              settings: const RouteSettings(name: '/home'),
+              builder: (_) => const HomeScreen(),
+            ),
+          ];
+        }
+
+        return [
+          _buildRoute(RouteSettings(name: initialRouteName)),
+        ];
+      },
+      onGenerateRoute: (settings) {
+        final name = settings.name ?? '/login';
+        final uri = Uri.parse(name);
+        final path = uri.path.isEmpty ? '/' : uri.path;
+        final loggedIn = AuthStorage.isLoggedInSync();
+
+        // 1. Bloqueia acesso a rotas privadas se deslogado
+        if (!loggedIn && !isPublicRoute(path)) {
+          return MaterialPageRoute(
+            settings: const RouteSettings(name: '/login'),
+            builder: (_) => const LoginScreen(),
+          );
+        }
+
+        // 2. Se já estiver logado e tentar abrir /login ou /register, manda pra /home
+        if (loggedIn && (path == '/login' || path == '/register' || path == '/forgot-password' || path == '/esqueci-senha')) {
+          return MaterialPageRoute(
+            settings: const RouteSettings(name: '/home'),
+            builder: (_) => const HomeScreen(),
+          );
+        }
+
+        // 3. Monta a rota autorizada
+        return _buildRoute(settings);
+      },
+      onUnknownRoute: (settings) {
+        final loggedIn = AuthStorage.isLoggedInSync();
+        final targetRoute = loggedIn ? '/home' : '/login';
+        return MaterialPageRoute(
+          settings: RouteSettings(name: targetRoute),
+          builder: (_) => loggedIn ? const HomeScreen() : const LoginScreen(),
+        );
       },
     );
   }

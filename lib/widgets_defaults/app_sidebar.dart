@@ -1,3 +1,4 @@
+import 'package:autex/services/logger_service.dart';
 import 'package:flutter/material.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -177,7 +178,7 @@ class _AppSidebarState extends State<AppSidebar> {
     }
 
     if (mounted) {
-      print('DEBUG APP_SIDEBAR: name="$name", role="$role", isEmpAdmin=$isEmpAdmin');
+      loggerService.i('DEBUG APP_SIDEBAR: name="$name", role="$role", isEmpAdmin=$isEmpAdmin');
       setState(() {
         _userName = name ?? 'Usuário';
         _userEmail = email ?? '';

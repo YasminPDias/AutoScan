@@ -165,8 +165,8 @@ class AuthStorage {
     }
   }
 
-  /// Retorna true se há token salvo E ele ainda não expirou.
-  static Future<bool> isLoggedIn() async {
+  /// Retorna true se há token salvo em memória E ele ainda não expirou (validação síncrona).
+  static bool isLoggedInSync() {
     final token = _get('auth_token') as String?;
     if (token == null || token.isEmpty) return false;
 
@@ -181,7 +181,7 @@ class AuthStorage {
       final exp = payload['exp'];
       final expirySeconds = exp is num ? exp.toInt() : int.tryParse('$exp');
       if (expirySeconds == null) {
-        await clear();
+        clear();
         return false;
       }
 
@@ -190,16 +190,21 @@ class AuthStorage {
         isUtc: true,
       );
       if (!DateTime.now().toUtc().isBefore(expiry)) {
-        await clear();
+        clear();
         return false;
       }
     } catch (_) {
       // Token mal formado → trata como inválido
-      await clear();
+      clear();
       return false;
     }
 
     return true;
+  }
+
+  /// Retorna true se há token salvo E ele ainda não expirou.
+  static Future<bool> isLoggedIn() async {
+    return isLoggedInSync();
   }
 
   /// Relê o usuário do servidor e troca o token.
