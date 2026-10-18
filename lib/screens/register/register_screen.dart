@@ -413,7 +413,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     TextField(
                       controller: _telefoneController,
                       keyboardType: TextInputType.phone,
-                      inputFormatters: [TelefoneInputFormatter()],
+                      inputFormatters: [MaskTextInputFormatter('(00) 00000-0000')],
                       decoration: const InputDecoration(
                         hintText: 'Telefone',
                         prefixIcon: Icon(Icons.phone_outlined),
