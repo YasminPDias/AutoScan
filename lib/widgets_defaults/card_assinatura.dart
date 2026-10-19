@@ -83,7 +83,9 @@ class CardAssinatura extends StatelessWidget {
     final naoRenovaSozinho = s.metodoPagamento != MetodoPagamento.cartao;
 
     final empresaSuspensaReal = s.origem == 'EMPRESA' && s.empresaStatus == 'SUSPENSA';
-    final alerta = !s.temAcesso ||
+    final pendente = s.status == StatusAssinatura.pendente;
+    final ehPix = s.metodoPagamento == MetodoPagamento.pix;
+    final alerta = (!s.temAcesso && !pendente) ||
         s.cancelamentoEfetivo ||
         empresaSuspensaReal ||
         s.isDowngradeAgendado ||
@@ -91,7 +93,7 @@ class CardAssinatura extends StatelessWidget {
 
     final (rotulo, cor) = switch (s.status) {
       StatusAssinatura.ativa when s.temAcesso => (s.planoChave == 'FREE' ? 'Gratuito' : 'Ativa', const Color(0xFF2E7D32)),
-      StatusAssinatura.pendente => ('Aguardando', const Color(0xFFF9A825)),
+      StatusAssinatura.pendente => (ehPix ? 'Aguardando PIX' : 'Aguardando', const Color(0xFFF9A825)),
       StatusAssinatura.inadimplente => ('Pendência', AppColors.primaryRed),
       _ => (empresaSuspensaReal ? 'Suspensa' : (s.planoChave == 'FREE' && s.temAcesso ? 'Gratuito' : 'Inativa'), s.planoChave == 'FREE' && s.temAcesso ? const Color(0xFF2E7D32) : AppColors.textSecondary),
     };
@@ -99,8 +101,16 @@ class CardAssinatura extends StatelessWidget {
     return Row(
       children: [
         Icon(
-          s.isDowngradeAgendado ? Icons.schedule : (alerta ? Icons.error_outline : Icons.workspace_premium),
-          color: s.isDowngradeAgendado ? const Color(0xFFF57F17) : (alerta ? AppColors.primaryRed : AppColors.primaryRed),
+          s.isDowngradeAgendado
+              ? Icons.schedule
+              : (pendente
+                  ? (ehPix ? Icons.qr_code_2 : Icons.pending_actions)
+                  : (alerta ? Icons.error_outline : Icons.workspace_premium)),
+          color: s.isDowngradeAgendado
+              ? const Color(0xFFF57F17)
+              : (pendente
+                  ? const Color(0xFFF57F17)
+                  : (alerta ? AppColors.primaryRed : AppColors.primaryRed)),
         ),
         const SizedBox(width: 16),
         Expanded(
@@ -134,7 +144,9 @@ class CardAssinatura extends StatelessWidget {
                 _subtitulo(s, dias, naoRenovaSozinho),
                 style: TextStyle(
                   fontSize: 12,
-                  color: s.isDowngradeAgendado ? const Color(0xFFE65100) : (alerta ? AppColors.primaryRed : AppColors.textSecondary),
+                  color: s.isDowngradeAgendado || pendente
+                      ? const Color(0xFFE65100)
+                      : (alerta ? AppColors.primaryRed : AppColors.textSecondary),
                 ),
               ),
             ],

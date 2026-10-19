@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'package:autex/models/item_historico.dart';
+import 'package:autex/models/plano_preco.dart';
 import 'package:autex/models/resultado_assinatura.dart';
 import 'package:autex/models/resultado_troca.dart';
 import 'package:autex/services/api_client.dart';
+import 'package:autex/services/auth_storage.dart';
 import 'package:autex/services/logger_service.dart';
 
 class PagamentoService {
@@ -14,15 +16,29 @@ class PagamentoService {
     String? empresaId,
   }) async {
     try {
+      final isEmpresa = empresaId != null && empresaId.trim().isNotEmpty;
+      final body = <String, dynamic>{
+        if (isEmpresa)
+          'empresaId': empresaId.trim()
+        else if (cpf != null && cpf.trim().isNotEmpty)
+          'cpf': cpf.replaceAll(RegExp(r'\D'), ''),
+        'telefone': telefone.replaceAll(RegExp(r'\D'), ''),
+        'endereco': {
+          'cep': endereco['cep']?.replaceAll(RegExp(r'\D'), '') ?? '',
+          'logradouro': endereco['logradouro']?.trim() ?? '',
+          'numero': endereco['numero']?.trim() ?? '',
+          if (endereco['complemento'] != null && endereco['complemento']!.trim().isNotEmpty)
+            'complemento': endereco['complemento']!.trim(),
+          'bairro': endereco['bairro']?.trim() ?? '',
+          'cidade': endereco['cidade']?.trim() ?? '',
+          'estado': endereco['estado']?.trim().toUpperCase() ?? '',
+        },
+      };
+
       final response = await ApiClient.post(
         '/pagamentos/dados-cobranca',
         token: token,
-        body: {
-          if (cpf != null) 'cpf': cpf,
-          'telefone': telefone,
-          'endereco': endereco,
-          if (empresaId != null) 'empresaId': empresaId,
-        },
+        body: body,
       );
       loggerService.d('salvarDadosCobranca → ${response.statusCode}');
       if (_ok(response.statusCode)) {
@@ -230,16 +246,24 @@ class PagamentoService {
     }
   }
 
-  /// GET /pagamentos/precos — Lista os preços e planos cadastrados
+  /// GET /pagamentos/precos — Lista os preços e planos cadastrados (Seção 14.2)
   static Future<Map<String, dynamic>> listarPrecos({String? token}) async {
     try {
+      final tk = (token != null && token.isNotEmpty)
+          ? token
+          : (await AuthStorage.getToken() ?? '');
       final path = '/pagamentos/precos';
-      final response = token != null && token.isNotEmpty
-          ? await ApiClient.get(path, token: token)
-          : await ApiClient.get(path, token: '');
+      final response = await ApiClient.get(path, token: tk);
       loggerService.d('listarPrecos → ${response.statusCode}');
       if (_ok(response.statusCode)) {
-        return {'success': true, 'data': jsonDecode(response.body)};
+        final decoded = jsonDecode(response.body);
+        if (decoded is List) {
+          final precos = decoded
+              .map((e) => PlanoPreco.fromJson(e as Map<String, dynamic>))
+              .toList();
+          return {'success': true, 'data': precos, 'raw': decoded};
+        }
+        return {'success': true, 'data': decoded};
       }
       return _erro(response.body);
     } catch (e) {

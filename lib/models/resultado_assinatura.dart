@@ -47,25 +47,35 @@ extension StatusAssinaturaX on StatusAssinatura {
 // ────────────────────────── Dados por método ──────────────────────────
 
 class DadosPix {
-  /// String EMV — o "copia e cola". É ISTO que converte no celular; QR code
-  /// na tela do próprio aparelho é inútil, o cliente não tem como escanear.
+  /// String EMV — o "copia e cola".
   final String copiaECola;
   final String? qrCodeUrlPng;
+  final String? qrCodeUrlSvg;
   final String? instrucoesUrl;
   final DateTime? expiraEm;
 
   const DadosPix({
     required this.copiaECola,
     this.qrCodeUrlPng,
+    this.qrCodeUrlSvg,
     this.instrucoesUrl,
     this.expiraEm,
   });
 
+  /// Dê preferência a `qrCodeUrlPng` e use `qrCodeUrlSvg` como alternativa (Seção 14.5)
+  String? get qrCodeUrl => qrCodeUrlPng ?? qrCodeUrlSvg;
+
   static DadosPix? deJson(Map<String, dynamic>? j) {
-    if (j == null || j['copiaECola'] == null) return null;
+    if (j == null) return null;
+    final copia = j['copiaECola']?.toString() ?? '';
+    final png = j['qrCodeUrlPng']?.toString();
+    final svg = j['qrCodeUrlSvg']?.toString();
+    if (copia.isEmpty && png == null && svg == null) return null;
+
     return DadosPix(
-      copiaECola: j['copiaECola'].toString(),
-      qrCodeUrlPng: j['qrCodeUrlPng']?.toString(),
+      copiaECola: copia,
+      qrCodeUrlPng: png,
+      qrCodeUrlSvg: svg,
       instrucoesUrl: j['instrucoesUrl']?.toString(),
       expiraEm: DateTime.tryParse(j['expiraEm']?.toString() ?? ''),
     );

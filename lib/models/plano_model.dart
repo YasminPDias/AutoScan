@@ -62,4 +62,29 @@ class PlanoModel {
     if (isFree) return 'Grátis';
     return 'R\$ ${precoMensal.toStringAsFixed(2).replaceAll('.', ',')}';
   }
+
+  PlanoModel copyWith({
+    String? id,
+    String? nome,
+    String? chave,
+    String? tipo,
+    int? maxDiagnosticosPeriodo,
+    String? periodoDiagnostico,
+    int? maxUsuarios,
+    double? precoMensal,
+    bool? ativo,
+  }) {
+    return PlanoModel(
+      id: id ?? this.id,
+      nome: nome ?? this.nome,
+      chave: chave ?? this.chave,
+      tipo: tipo ?? this.tipo,
+      maxDiagnosticosPeriodo:
+          maxDiagnosticosPeriodo ?? this.maxDiagnosticosPeriodo,
+      periodoDiagnostico: periodoDiagnostico ?? this.periodoDiagnostico,
+      maxUsuarios: maxUsuarios ?? this.maxUsuarios,
+      precoMensal: precoMensal ?? this.precoMensal,
+      ativo: ativo ?? this.ativo,
+    );
+  }
 }

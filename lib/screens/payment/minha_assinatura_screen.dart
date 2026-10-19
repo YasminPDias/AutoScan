@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:autex/screens/payment/assinatura_store.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -27,12 +28,21 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
   StatusPagamento? _status;
   List<ItemHistorico> _historico = [];
   bool _carregando = true;
+  bool _verificandoPix = false;
+  Timer? _pollingPix;
   String? _erro;
 
   @override
   void initState() {
     super.initState();
     _carregar();
+  }
+
+  @override
+  void dispose() {
+    _pollingPix?.cancel();
+    _pollingPix = null;
+    super.dispose();
   }
 
   Future<void> _carregar() async {
@@ -73,6 +83,142 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
         _historico = resHist['pagamentos'] as List<ItemHistorico>;
       }
     });
+
+    _gerenciarPollingPix();
+  }
+
+  /// 14.7 Polling para PIX/cobrança pendente: monitora a cada 3s até compensar
+  void _gerenciarPollingPix() {
+    _pollingPix?.cancel();
+    _pollingPix = null;
+
+    final pendente = _status?.status == StatusAssinatura.pendente ||
+        _cobrancaEmAberto?.pendente == true;
+
+    if (pendente && mounted) {
+      _pollingPix = Timer.periodic(const Duration(seconds: 3), (_) => _pollingVerificar());
+    }
+  }
+
+  Future<void> _pollingVerificar() async {
+    if (_verificandoPix || !mounted) return;
+    _verificandoPix = true;
+    try {
+      final token = await AuthStorage.getToken();
+      if (token == null || !mounted) return;
+      final empId = widget.empresaId ?? await AuthStorage.getEmpresaId();
+      final res = await PagamentoService.consultarStatus(token: token, empresaId: empId);
+      if (!mounted) return;
+      if (res['success'] == true) {
+        final st = res['status'] as StatusPagamento;
+        if (st.status == StatusAssinatura.ativa && st.temAcesso) {
+          _pollingPix?.cancel();
+          _pollingPix = null;
+          await AuthStorage.atualizarUsuarioDoServidor();
+          await AssinaturaStore.instancia.recarregar(empresaId: empId);
+          await _carregar();
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Row(
+                  children: [
+                    Icon(Icons.check_circle, color: Colors.white),
+                    SizedBox(width: 8),
+                    Expanded(child: Text('Pagamento PIX confirmado com sucesso! Seu acesso está liberado.')),
+                  ],
+                ),
+                backgroundColor: Color(0xFF2E7D32),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          }
+        }
+      }
+    } finally {
+      if (mounted) _verificandoPix = false;
+    }
+  }
+
+  Future<void> _verificarStatusManual() async {
+    setState(() => _verificandoPix = true);
+    await _carregar();
+    if (!mounted) return;
+    setState(() => _verificandoPix = false);
+    if (_status?.status == StatusAssinatura.ativa && _status?.temAcesso == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Assinatura ativa e confirmada!'),
+          backgroundColor: Color(0xFF2E7D32),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Pagamento ainda em processamento. Aguardando compensação do banco...'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _abandonarPendente() async {
+    final s = _status;
+    if (s == null) return;
+    final confirmou = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Trocar forma de pagamento?'),
+        content: const Text(
+          'Deseja cancelar esta cobrança pendente para tentar novamente com outro método de pagamento?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Voltar', style: TextStyle(color: AppColors.textSecondary)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Cancelar e trocar',
+                style: TextStyle(color: AppColors.primaryRed, fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+    if (confirmou != true || !mounted) return;
+
+    final token = await AuthStorage.getToken();
+    if (token == null || !mounted) return;
+
+    final empId = widget.empresaId ?? s.empresaId ?? await AuthStorage.getEmpresaId();
+    final res = await PagamentoService.cancelarPendente(
+      token: token,
+      empresaId: s.origem == 'EMPRESA' ? empId : null,
+    );
+    if (!mounted) return;
+
+    if (res['success'] == true) {
+      await AssinaturaStore.instancia.recarregar(empresaId: s.origem == 'EMPRESA' ? empId : null);
+      await _carregar();
+      if (mounted) {
+        Navigator.pushNamed(context, '/plans');
+      }
+    } else if (res['codigo'] == 'PAGAMENTO_JA_CONFIRMADO') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('O pagamento acabou de ser confirmado!'),
+          backgroundColor: Color(0xFF2E7D32),
+        ),
+      );
+      await _carregar();
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['message']?.toString() ?? 'Não foi possível cancelar a cobrança pendente'),
+          backgroundColor: AppColors.primaryRed,
+        ),
+      );
+    }
   }
 
   // ─────────────────────────── Ações ───────────────────────────
@@ -304,8 +450,8 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
       children: [
         _buildCardPlano(),
         const SizedBox(height: 16),
-        if (_cobrancaEmAberto != null) ...[
-          _buildCobrancaEmAberto(_cobrancaEmAberto!),
+        if (_temCobrancaPendente) ...[
+          _buildCobrancaPendente(),
           const SizedBox(height: 16),
         ],
         _buildAcoes(),
@@ -315,11 +461,13 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
     );
   }
 
-  /// A cobrança pendente mais recente, se houver — é o boleto que o cliente
-  /// "perdeu" ao fechar o app.
+  bool get _temCobrancaPendente =>
+      _status?.status == StatusAssinatura.pendente || _cobrancaEmAberto != null;
+
+  /// A cobrança pendente mais recente, se houver.
   ItemHistorico? get _cobrancaEmAberto {
     for (final p in _historico) {
-      if (p.pendente && p.urlComprovante != null) return p;
+      if (p.pendente) return p;
     }
     return null;
   }
@@ -381,7 +529,8 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
   Widget _buildCardPlano() {
     final s = _status!;
     final dias = s.proximoVencimento?.difference(DateTime.now()).inDays;
-    final vencido = !s.temAcesso;
+    final pendente = s.status == StatusAssinatura.pendente;
+    final vencido = !s.temAcesso && !pendente;
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -389,8 +538,10 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: vencido ? AppColors.primaryRed : AppColors.divider,
-          width: vencido ? 2 : 1,
+          color: vencido
+              ? AppColors.primaryRed
+              : (pendente ? const Color(0xFFF9A825) : AppColors.divider),
+          width: vencido || pendente ? 2 : 1,
         ),
       ),
       child: Column(
@@ -420,6 +571,8 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
                   ? s.cartao!.descricao
                   : s.metodoPagamento!.label,
             ),
+          if (s.metodoPagamento == MetodoPagamento.pix && s.status == StatusAssinatura.ativa)
+            _linha(Icons.autorenew, 'Renovação', 'Manual via PIX'),
           if (s.trocaMetodoAgendada)
             _linha(
               s.metodoPagamentoAgendado!.icone,
@@ -451,8 +604,19 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
                       '${_data(s.proximoVencimento)}; a partir daí a renovação '
                       'não é mais automática e o boleto precisa ser pago para '
                       'manter o acesso.'
-                  : 'Troca para cartão agendada. A partir de '
-                      '${_data(s.proximoVencimento)} a renovação será automática.',
+                  : s.metodoPagamentoAgendado == MetodoPagamento.pix
+                      ? 'Troca para PIX agendada. A partir de '
+                          '${_data(s.proximoVencimento)} a renovação não será mais automática e deverá ser paga via PIX.'
+                      : 'Troca para cartão agendada. A partir de '
+                          '${_data(s.proximoVencimento)} a renovação será automática.',
+            ),
+          ] else if (pendente) ...[
+            const SizedBox(height: 16),
+            _aviso(
+              Icons.pending_actions,
+              s.metodoPagamento == MetodoPagamento.pix
+                  ? 'Pagamento via PIX em processamento. O acesso é liberado automaticamente em segundos após o pagamento.'
+                  : 'Aguardando confirmação do pagamento.',
             ),
           ] else if (s.planoChave == 'FREE') ...[
             // Plano gratuito não expira
@@ -470,20 +634,19 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
             ),
           ],
         ],
-
       ),
     );
   }
 
   /// Cartão recorrente se renova sozinho — avisar nesse caso só geraria
   /// dúvida ("preciso fazer algo?"). Considera a troca agendada: quem vai
-  /// para o boleto precisa renovar; quem vai para o cartão, não.
+  /// para o boleto/pix precisa renovar; quem vai para o cartão, não.
   bool get _naoRenovaSozinho => !_status!.renovaAutomaticamente;
 
   Widget _buildTagStatus(StatusPagamento s) {
     final (texto, cor) = switch (s.status) {
       StatusAssinatura.ativa when s.temAcesso => (s.planoChave == 'FREE' ? 'Gratuito' : 'Ativa', const Color(0xFF2E7D32)),
-      StatusAssinatura.pendente => ('Aguardando', const Color(0xFFF9A825)),
+      StatusAssinatura.pendente => (s.metodoPagamento == MetodoPagamento.pix ? 'Aguardando PIX' : 'Aguardando', const Color(0xFFF9A825)),
       StatusAssinatura.inadimplente => ('Pendência', AppColors.primaryRed),
       _ => (s.planoChave == 'FREE' && s.temAcesso ? 'Gratuito' : 'Inativa', s.planoChave == 'FREE' && s.temAcesso ? const Color(0xFF2E7D32) : AppColors.textSecondary),
     };
@@ -538,8 +701,19 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
     );
   }
 
-  /// Boleto ou Pix ainda não pago — o link que o cliente perde ao fechar o app.
-  Widget _buildCobrancaEmAberto(ItemHistorico p) {
+  /// Cobrança pendente (PIX ou Boleto) — permite reabrir o QR Code, checar status ou trocar método
+  Widget _buildCobrancaPendente() {
+    final p = _cobrancaEmAberto;
+    final s = _status!;
+    final metodo = p?.metodoPagamento ?? s.metodoPagamento ?? MetodoPagamento.pix;
+    final ehPix = metodo == MetodoPagamento.pix;
+    final url = p?.urlComprovante ?? s.urlFatura;
+    final valor = p != null && p.valorCentavos > 0 ? _moeda(p.valorCentavos) : null;
+
+    final titulo = ehPix
+        ? (valor != null ? 'PIX em aberto · $valor' : 'PIX em aberto')
+        : (valor != null ? '${metodo.label} em aberto · $valor' : '${metodo.label} em aberto');
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -550,28 +724,76 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '${p.metodoPagamento?.label ?? 'Cobrança'} em aberto · ${_moeda(p.valorCentavos)}',
-            style: const TextStyle(
-                fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+          Row(
+            children: [
+              Icon(
+                ehPix ? Icons.qr_code_2 : Icons.receipt_long,
+                color: const Color(0xFFE65100),
+                size: 22,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  titulo,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              if (_verificandoPix)
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFE65100)),
+                ),
+            ],
           ),
-          const SizedBox(height: 4),
-          const Text('O acesso libera assim que o pagamento for confirmado.',
-              style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: () => _abrir(p.urlComprovante!),
-            icon: const Icon(Icons.open_in_new, size: 18, color: AppColors.primaryRed),
-            label: Text(
-              p.metodoPagamento == MetodoPagamento.boleto
-                  ? 'Abrir boleto'
-                  : 'Abrir cobrança',
-              style: const TextStyle(color: AppColors.primaryRed),
-            ),
-            style: OutlinedButton.styleFrom(
-              side: const BorderSide(color: AppColors.primaryRed),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
+          const SizedBox(height: 6),
+          Text(
+            ehPix
+                ? 'Aguardando pagamento. Se você já pagou via PIX no banco ou na página da Stripe, a liberação ocorre em poucos segundos.'
+                : 'O acesso libera assim que o pagamento for confirmado pelo banco.',
+            style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.3),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (url != null && url.isNotEmpty)
+                ElevatedButton.icon(
+                  onPressed: () => _abrir(url),
+                  icon: Icon(
+                    ehPix ? Icons.qr_code : Icons.open_in_new,
+                    size: 18,
+                    color: Colors.white,
+                  ),
+                  label: Text(
+                    ehPix ? 'Ver QR Code / Pagar PIX' : 'Abrir ${metodo.label}',
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryRed,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              OutlinedButton.icon(
+                onPressed: _verificandoPix ? null : _verificarStatusManual,
+                icon: const Icon(Icons.refresh, size: 18, color: AppColors.primaryRed),
+                label: const Text('Já paguei, verificar', style: TextStyle(color: AppColors.primaryRed)),
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: AppColors.primaryRed),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+              if (s.podeGerenciar)
+                TextButton(
+                  onPressed: _abandonarPendente,
+                  child: const Text('Trocar forma de pagamento', style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+                ),
+            ],
           ),
         ],
       ),
@@ -713,10 +935,18 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
       _ => AppColors.textSecondary,
     };
 
+    final ehPix = p.metodoPagamento == MetodoPagamento.pix;
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       child: Row(
         children: [
+          Icon(
+            ehPix ? Icons.qr_code_2 : (p.metodoPagamento?.icone ?? Icons.payment),
+            size: 22,
+            color: cor,
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -733,6 +963,18 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
               ],
             ),
           ),
+          if (p.pendente && p.urlComprovante != null) ...[
+            TextButton.icon(
+              onPressed: () => _abrir(p.urlComprovante!),
+              icon: const Icon(Icons.open_in_new, size: 14),
+              label: Text(ehPix ? 'Pagar PIX' : 'Abrir', style: const TextStyle(fontSize: 12)),
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFFE65100),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              ),
+            ),
+            const SizedBox(width: 4),
+          ],
           Text(p.status.rotulo,
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: cor)),
         ],

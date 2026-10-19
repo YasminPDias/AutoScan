@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_stripe/flutter_stripe.dart';
 
+import 'package:autex/models/plano_preco.dart';
 import 'package:autex/models/resultado_assinatura.dart';
 import 'package:autex/screens/payment/aguardando_payment_screen.dart';
 import 'package:autex/screens/payment/stripe_web.dart';
@@ -27,9 +28,10 @@ class RenovacaoScreen extends StatefulWidget {
 }
 
 class _RenovacaoScreenState extends State<RenovacaoScreen> {
-  /// Pix segue fora enquanto a conta Stripe não é habilitada.
-  static const _metodosDisponiveis = [
+  /// Métodos de pagamento para renovação obtidos de /pagamentos/precos (Seção 14.2 e 14.10)
+  List<MetodoPagamento> _metodosDisponiveis = [
     MetodoPagamento.cartao,
+    MetodoPagamento.pix,
     MetodoPagamento.boleto,
   ];
 
@@ -41,6 +43,34 @@ class _RenovacaoScreenState extends State<RenovacaoScreen> {
   String? _setupIntentIdConfirmado;
   CardFieldInputDetails? _card;
   final _nomeCartaoController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _carregarMetodos();
+  }
+
+  Future<void> _carregarMetodos() async {
+    try {
+      final token = await AuthStorage.getToken();
+      final res = await PagamentoService.listarPrecos(token: token);
+      if (res['success'] == true && res['data'] is List<PlanoPreco>) {
+        final precos = res['data'] as List<PlanoPreco>;
+        final store = AssinaturaStore.instancia;
+        final planoChave = store.planoChave;
+        final preco = precos.where((p) => p.planoChave == planoChave).firstOrNull;
+        if (preco != null) {
+          final m = <MetodoPagamento>[];
+          if (preco.aceitaCartao) m.add(MetodoPagamento.cartao);
+          if (preco.aceitaPix) m.add(MetodoPagamento.pix);
+          if (preco.aceitaBoleto) m.add(MetodoPagamento.boleto);
+          if (m.isNotEmpty && mounted) {
+            setState(() => _metodosDisponiveis = m);
+          }
+        }
+      }
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -307,6 +337,52 @@ class _RenovacaoScreenState extends State<RenovacaoScreen> {
       }
 
       if (res['codigo'] == 'RENOVACAO_EM_ABERTO') {
+        final erro = res['erro'] as Map<String, dynamic>?;
+        // 14.10: Se retornar RENOVACAO_EM_ABERTO, não crie outra cobrança: reabra o PIX existente ou atualize o status.
+        if (erro != null &&
+            (erro['pix'] != null || erro['copiaECola'] != null || erro['urlFatura'] != null)) {
+          final metodoPendente =
+              MetodoPagamentoX.deApi(erro['metodoPagamento']?.toString()) ?? _metodo;
+          final rExistente = ResultadoAssinatura(
+            assinaturaId: erro['assinaturaId']?.toString() ?? '',
+            status: StatusAssinatura.pendente,
+            metodoPagamento: metodoPendente,
+            pix: DadosPix.deJson(erro['pix'] as Map<String, dynamic>?) ??
+                (erro['copiaECola'] != null
+                    ? DadosPix(
+                        copiaECola: erro['copiaECola'].toString(),
+                        qrCodeUrlPng: erro['qrCodeUrlPng']?.toString(),
+                        qrCodeUrlSvg: erro['qrCodeUrlSvg']?.toString(),
+                        instrucoesUrl: erro['instrucoesUrl']?.toString(),
+                        expiraEm: DateTime.tryParse(erro['expiraEm']?.toString() ?? ''),
+                      )
+                    : null),
+            boleto: metodoPendente == MetodoPagamento.boleto
+                ? DadosBoleto(
+                    pdfUrl: erro['urlFatura']?.toString(),
+                    linhaDigitavel: erro['linhaDigitavel']?.toString(),
+                    vencimento: DateTime.tryParse(erro['expiraEm']?.toString() ?? ''),
+                  )
+                : null,
+            urlFatura: erro['urlFatura']?.toString(),
+          );
+          final liberou = await Navigator.push<dynamic>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => AguardandoPagamentoScreen(
+                resultado: rExistente,
+                empresaId: widget.empresaId,
+                dataVencimentoAtual: AssinaturaStore.instancia.atual?.proximoVencimento,
+              ),
+            ),
+          );
+          if (liberou == true) {
+            await AssinaturaStore.instancia.recarregar(empresaId: widget.empresaId);
+            if (mounted) Navigator.pop(context, true);
+          }
+          return;
+        }
+
         _mostrarErro(
           res['message']?.toString() ?? 'Você já tem uma renovação em aberto',
         );
@@ -333,14 +409,15 @@ class _RenovacaoScreenState extends State<RenovacaoScreen> {
       return;
     }
 
-    // Boleto: mostra o documento e volta quando compensar.
+    // Boleto ou PIX: mostra o documento/QR code e volta quando compensar.
     setState(() => _isSubmitting = false);
-    final liberou = await Navigator.push<bool>(
+    final liberou = await Navigator.push<dynamic>(
       context,
       MaterialPageRoute(
         builder: (_) => AguardandoPagamentoScreen(
           resultado: r,
           empresaId: widget.empresaId,
+          dataVencimentoAtual: AssinaturaStore.instancia.atual?.proximoVencimento,
         ),
       ),
     );
@@ -403,6 +480,41 @@ class _RenovacaoScreenState extends State<RenovacaoScreen> {
                 ),
                 const SizedBox(height: 16),
                 if (_metodo == MetodoPagamento.cartao) _buildCartaoForm(),
+                if (_metodo == MetodoPagamento.pix) ...[
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF00BFA5).withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFF00BFA5).withValues(alpha: 0.3)),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.qr_code_rounded, color: Color(0xFF00BFA5)),
+                        SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'Você receberá o QR Code e o código PIX Copia e Cola. O novo período será adicionado à sua assinatura assim que o pagamento compensar.',
+                            style: TextStyle(fontSize: 13, color: AppColors.textPrimary, height: 1.3),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (_metodo == MetodoPagamento.boleto) ...[
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppColors.divider.withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Text(
+                      'O boleto será emitido para pagamento e a compensação ocorre em até 2 dias úteis.',
+                      style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 32),
                 ElevatedButton(
                   onPressed: _isSubmitting ? null : _confirmar,
@@ -422,9 +534,9 @@ class _RenovacaoScreenState extends State<RenovacaoScreen> {
                             strokeWidth: 2,
                           ),
                         )
-                      : const Text(
-                          'Renovar',
-                          style: TextStyle(
+                      : Text(
+                          _metodo == MetodoPagamento.pix ? 'Gerar PIX de renovação' : 'Renovar',
+                          style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w600,
                             color: Colors.white,

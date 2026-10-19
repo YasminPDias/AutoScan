@@ -35,6 +35,7 @@ class TrocaPlanoFlow {
 
     // Funcionários não podem trocar o plano da empresa (Seção 3.1)
     final role = await AuthStorage.getUserRole();
+    if (!context.mounted) return false;
     final isFuncionario = role?.toUpperCase() == 'FUNCIONARIO_EMPRESA' || !store.podeGerenciar;
     if (store.daEmpresa && isFuncionario) {
       _erro(context, 'Apenas o administrador da empresa pode gerenciar ou trocar o plano.');
@@ -43,6 +44,7 @@ class TrocaPlanoFlow {
 
     final resolvedEmpresaId = empresaId ??
         (store.daEmpresa ? (store.atual?.empresaId ?? await AuthStorage.getEmpresaId()) : null);
+    if (!context.mounted) return false;
 
     final venc = store.atual?.proximoVencimento;
     final ehUpgrade = destino.precoMensal > atual.precoMensal;
@@ -148,6 +150,12 @@ class TrocaPlanoFlow {
               onTap: () => Navigator.pop(ctx, 'CARTAO'),
             ),
             ListTile(
+              leading: const Icon(Icons.qr_code, color: AppColors.primaryRed),
+              title: const Text('PIX'),
+              subtitle: const Text('Liberação imediata'),
+              onTap: () => Navigator.pop(ctx, 'PIX'),
+            ),
+            ListTile(
               leading: const Icon(Icons.receipt_long, color: AppColors.primaryRed),
               title: const Text('Boleto'),
               subtitle: const Text('Libera após a compensação'),
@@ -196,11 +204,13 @@ class TrocaPlanoFlow {
       final codigo = res['codigo']?.toString();
       if (codigo == 'PLANO_NAO_EMPRESARIAL') {
         await AssinaturaStore.instancia.recarregar(empresaId: empresaId);
+        if (!context.mounted) return false;
         _erro(context, 'Este plano não está disponível para empresas. Status atualizado.');
         return false;
       }
       if (codigo == 'TROCA_PENDENTE') {
         await AssinaturaStore.instancia.recarregar(empresaId: empresaId);
+        if (!context.mounted) return false;
         _erro(context, 'Já existe uma alteração de plano agendada.');
         return false;
       }

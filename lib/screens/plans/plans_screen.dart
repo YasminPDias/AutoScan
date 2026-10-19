@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../theme/app_colors.dart';
 import '../../layouts/desktop_layout.dart';
 import '../../utils/responsive.dart';
+import 'package:autex/models/plano_preco.dart';
 import '../../models/plano_model.dart';
 import '../../services/empresa/plano_service.dart';
 import '../../services/empresa/empresa_service.dart';
@@ -25,7 +26,6 @@ class _PlansScreenState extends State<PlansScreen> {
   String? _planoSelecionadoId;
 
   String? _userRole;
-  bool _isEmpresaAdmin = false;
 
   /// Plano cujo botão está processando (evita duplo clique).
   String? _processandoId;
@@ -56,7 +56,6 @@ class _PlansScreenState extends State<PlansScreen> {
     });
 
     final role = await AuthStorage.getUserRole();
-    final isEmpAdmin = await AuthStorage.isEmpresaAdmin();
 
     // O store é carregado no boot. Se ainda estiver vazio, carrega aqui —
     // a tela de planos é justamente onde o cliente precisa ver o que já tem.
@@ -67,12 +66,30 @@ class _PlansScreenState extends State<PlansScreen> {
     if (!mounted) return;
 
     if (result['success'] == true) {
-      final planos = result['data'] as List<PlanoModel>;
+      var planos = result['data'] as List<PlanoModel>;
+
+      // 14.2: Busca preços em /pagamentos/precos para converter centavos (valorCentavos / 100)
+      try {
+        final token = await AuthStorage.getToken();
+        final precosRes = await PagamentoService.listarPrecos(token: token);
+        if (precosRes['success'] == true && precosRes['data'] is List<PlanoPreco>) {
+          final precos = precosRes['data'] as List<PlanoPreco>;
+          planos = planos.map((plano) {
+            final preco = precos.where((p) =>
+                p.planoId == plano.id ||
+                (plano.chave != null && p.planoChave == plano.chave)).firstOrNull;
+            if (preco != null && preco.valorCentavos > 0) {
+              return plano.copyWith(precoMensal: preco.valor);
+            }
+            return plano;
+          }).toList();
+        }
+      } catch (_) {}
+
       setState(() {
         _planos = planos;
         _isLoading = false;
         _userRole = role;
-        _isEmpresaAdmin = isEmpAdmin;
         _planoAtualChave = store.planoChave;
 
         // Pré-seleciona o plano atual em vez do primeiro da lista: é o
@@ -87,7 +104,6 @@ class _PlansScreenState extends State<PlansScreen> {
       setState(() {
         _isLoading = false;
         _userRole = role;
-        _isEmpresaAdmin = isEmpAdmin;
         _errorMessage = result['message']?.toString();
       });
     }
@@ -269,6 +285,7 @@ class _PlansScreenState extends State<PlansScreen> {
     }
 
     final empId = store.atual?.empresaId ?? await AuthStorage.getEmpresaId();
+    if (!mounted) return;
 
     final trocou = await TrocaPlanoFlow.iniciar(
       context,

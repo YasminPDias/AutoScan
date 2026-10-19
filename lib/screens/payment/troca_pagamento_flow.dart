@@ -32,15 +32,17 @@ class TrocaPagamentoFlow {
       !s.cancelamentoAgendado &&
       !s.temTrocaPendente;
 
-  /// Ativa e em dia, ou boleto ainda pendente (que pode virar cartão).
+  /// Ativa e em dia, ou boleto/pix ainda pendente (que pode virar cartão).
   static bool podeTrocarMetodo(StatusPagamento s) {
     if (s.temTrocaPendente || s.cancelamentoEfetivo) return false;
     if (s.status == StatusAssinatura.ativa && s.temAcesso) {
       return s.metodoPagamento == MetodoPagamento.cartao ||
-          s.metodoPagamento == MetodoPagamento.boleto;
+          s.metodoPagamento == MetodoPagamento.boleto ||
+          s.metodoPagamento == MetodoPagamento.pix;
     }
     return s.status == StatusAssinatura.pendente &&
-        s.metodoPagamento == MetodoPagamento.boleto;
+        (s.metodoPagamento == MetodoPagamento.boleto ||
+            s.metodoPagamento == MetodoPagamento.pix);
   }
 
   /// Mostra "Gerenciar forma de pagamento" mesmo quando nenhuma troca é
@@ -162,14 +164,15 @@ class TrocaPagamentoFlow {
                 atual: atual == MetodoPagamento.boleto,
                 opcao: _Opcao.boleto,
               ),
-              // Pix segue fora enquanto a conta Stripe não é habilitada —
-              // o backend recusa com METODO_NAO_SUPORTADO.
               _itemOpcao(
                 ctx,
                 icone: Icons.qr_code,
                 titulo: 'Pix',
-                subtitulo: 'Em breve',
+                subtitulo: atual == MetodoPagamento.pix
+                    ? 'Forma de pagamento atual'
+                    : 'Disponível na renovação avulsa',
                 habilitado: false,
+                atual: atual == MetodoPagamento.pix,
                 opcao: null,
               ),
             ],

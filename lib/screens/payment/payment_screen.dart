@@ -1,3 +1,4 @@
+import 'package:autex/models/plano_preco.dart';
 import 'package:autex/models/resultado_assinatura.dart';
 import 'package:autex/screens/payment/aguardando_payment_screen.dart';
 import 'package:autex/screens/plans/beneficios_plano.dart';
@@ -23,8 +24,10 @@ class PaymentScreen extends StatefulWidget {
 }
 
 class _PaymentScreenState extends State<PaymentScreen> {
-  static const _metodosDisponiveis = [
+  /// Métodos de pagamento disponíveis obtidos dinamicamente de /pagamentos/precos (Seção 14.2)
+  List<MetodoPagamento> _metodosDisponiveis = [
     MetodoPagamento.cartao,
+    MetodoPagamento.pix,
     MetodoPagamento.boleto,
   ];
 
@@ -34,6 +37,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
   String? _planoNome;
   String? _empresaId;
   PlanoModel? _plano;
+  PlanoPreco? _planoPreco;
   bool _argsLidos = false;
 
   bool _isLoading = true;
@@ -92,6 +96,16 @@ class _PaymentScreenState extends State<PaymentScreen> {
     final tel = args?['telefone']?.toString();
     if (tel != null && tel.isNotEmpty) _telefoneController.text = _formatarTelefone(tel);
 
+    if (_empresaId == null) {
+      final doc = args?['cpf']?.toString() ?? args?['documento']?.toString();
+      if (doc != null && doc.isNotEmpty) {
+        final limpo = doc.replaceAll(RegExp(r'\D'), '');
+        if (limpo.length == 11) {
+          _cpfController.text = _formatarCpf(limpo);
+        }
+      }
+    }
+
     final e = args?['endereco'] as Map<String, dynamic>?;
     if (e == null) return;
     final cep = e['cep']?.toString() ?? '';
@@ -120,6 +134,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
     if (d.length == 11) return '(${d.substring(0, 2)}) ${d.substring(2, 7)}-${d.substring(7)}';
     if (d.length == 10) return '(${d.substring(0, 2)}) ${d.substring(2, 6)}-${d.substring(6)}';
     return d;
+  }
+
+  String _formatarCpf(String d) {
+    if (d.length != 11) return d;
+    return '${d.substring(0, 3)}.${d.substring(3, 6)}.${d.substring(6, 9)}-${d.substring(9)}';
   }
 
   Future<void> _iniciar() async {
@@ -160,6 +179,33 @@ class _PaymentScreenState extends State<PaymentScreen> {
     }
 
     if (_plano == null) return 'Plano não encontrado. Volte e selecione novamente.';
+
+    // 14.2: Carrega /pagamentos/precos para obter metodosDisponiveis e valorCentavos
+    try {
+      final token = await AuthStorage.getToken();
+      final precosResult = await PagamentoService.listarPrecos(token: token);
+      if (precosResult['success'] == true && precosResult['data'] is List<PlanoPreco>) {
+        final precos = precosResult['data'] as List<PlanoPreco>;
+        final preco = precos
+            .where((p) =>
+                p.planoId == _planoId ||
+                (_plano != null && p.planoChave == _plano!.chave))
+            .firstOrNull;
+        if (preco != null) {
+          _planoPreco = preco;
+          final metodos = <MetodoPagamento>[];
+          if (preco.aceitaCartao) metodos.add(MetodoPagamento.cartao);
+          if (preco.aceitaPix) metodos.add(MetodoPagamento.pix);
+          if (preco.aceitaBoleto) metodos.add(MetodoPagamento.boleto);
+          if (metodos.isNotEmpty) {
+            _metodosDisponiveis = metodos;
+            if (_metodoPagamento != null && !_metodosDisponiveis.contains(_metodoPagamento)) {
+              _metodoPagamento = null;
+            }
+          }
+        }
+      }
+    } catch (_) {}
 
     // Plano empresarial SEM empresa viraria assinatura de pessoa física
     // (ex.: refresh no web perdeu o empresaId). O backend também precisa
@@ -285,7 +331,10 @@ class _PaymentScreenState extends State<PaymentScreen> {
     if (_isSubmitting) return false;
     if (_metodoPagamento == null) return false;
 
-    if (_empresaId == null && !CpfValidator.isValid(_cpfController.text)) return false;
+    if (_empresaId == null) {
+      if (!CpfValidator.isValid(_cpfController.text)) return false;
+    }
+
     if (_telefoneController.text.replaceAll(RegExp(r'\D'), '').length < 10) return false;
     if (_cepController.text.replaceAll(RegExp(r'\D'), '').length != 8) return false;
     if (_logradouroController.text.trim().isEmpty) return false;
@@ -341,13 +390,16 @@ class _PaymentScreenState extends State<PaymentScreen> {
     try {
       dadosResult = await PagamentoService.salvarDadosCobranca(
         token: token,
-        cpf: _empresaId == null ? _cpfController.text.replaceAll(RegExp(r'\D'), '') : null,
+        cpf: _empresaId == null
+            ? _cpfController.text.replaceAll(RegExp(r'\D'), '')
+            : null,
         telefone: _telefoneController.text.replaceAll(RegExp(r'\D'), ''),
         endereco: {
           'cep': _cepController.text.replaceAll(RegExp(r'\D'), ''),
           'logradouro': _logradouroController.text.trim(),
           'numero': _numeroController.text.trim(),
-          'complemento': _complementoController.text.trim(),
+          if (_complementoController.text.trim().isNotEmpty)
+            'complemento': _complementoController.text.trim(),
           'bairro': _bairroController.text.trim(),
           'cidade': _cidadeController.text.trim(),
           'estado': _estadoController.text.trim().toUpperCase(),
@@ -364,7 +416,10 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
     if (!mounted) return;
     if (dadosResult['success'] != true) {
-      setState(() => _isSubmitting = false);
+      setState(() {
+        _isSubmitting = false;
+        _editandoEndereco = true;
+      });
       _mostrarErro(dadosResult['message'] ?? 'Erro ao salvar dados de cobrança');
       return;
     }
@@ -699,6 +754,18 @@ class _PaymentScreenState extends State<PaymentScreen> {
       return;
     }
 
+    // 14.3: Se o backend responder "Complete os dados de cobrança antes de continuar", retorne o cliente para esta etapa.
+    final msg = result['message']?.toString() ?? '';
+    if (msg.toLowerCase().contains('dados de cobrança') ||
+        codigo == 'DADOS_COBRANCA_INCOMPLETOS') {
+      setState(() {
+        _isSubmitting = false;
+        _editandoEndereco = true;
+      });
+      _mostrarErro(msg.isNotEmpty ? msg : 'Complete os dados de cobrança antes de continuar');
+      return;
+    }
+
     if (codigo != 'PAGAMENTO_EM_ABERTO') {
       _mostrarErro(result['message']?.toString() ?? 'Erro ao confirmar assinatura');
       return;
@@ -723,9 +790,22 @@ class _PaymentScreenState extends State<PaymentScreen> {
         status: StatusAssinatura.pendente,
         metodoPagamento: metodoPendente ?? _metodoPagamento,
         urlFatura: erro?['urlFatura']?.toString(),
+        pix: metodoPendente == MetodoPagamento.pix
+            ? (DadosPix.deJson(erro?['pix'] as Map<String, dynamic>?) ??
+                (erro?['copiaECola'] != null
+                    ? DadosPix(
+                        copiaECola: erro!['copiaECola'].toString(),
+                        qrCodeUrlPng: erro['qrCodeUrlPng']?.toString(),
+                        qrCodeUrlSvg: erro['qrCodeUrlSvg']?.toString(),
+                        instrucoesUrl: erro['instrucoesUrl']?.toString(),
+                        expiraEm: DateTime.tryParse(erro['expiraEm']?.toString() ?? ''),
+                      )
+                    : null))
+            : null,
         boleto: metodoPendente == MetodoPagamento.boleto
             ? DadosBoleto(
                 pdfUrl: erro?['urlFatura']?.toString(),
+                linhaDigitavel: erro?['linhaDigitavel']?.toString(),
                 vencimento: DateTime.tryParse(erro?['expiraEm']?.toString() ?? ''),
               )
             : null,
@@ -837,14 +917,28 @@ class _PaymentScreenState extends State<PaymentScreen> {
   }
 
   Future<void> _abrirTelaAguardando(ResultadoAssinatura r) async {
-    final liberou = await Navigator.push<bool>(
+    final liberou = await Navigator.push<dynamic>(
       context,
       MaterialPageRoute(
         builder: (_) => AguardandoPagamentoScreen(resultado: r, empresaId: _empresaId),
       ),
     );
     if (!mounted) return;
-    if (liberou == true) _irParaProximaTela();
+    if (liberou == true) {
+      _irParaProximaTela();
+    } else if (liberou == 'cancelado') {
+      // 14.9: Limpa o método e volta para a seleção
+      setState(() {
+        _metodoPagamento = null;
+        _isSubmitting = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Cobrança cancelada. Escolha outra forma de pagamento.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   Future<void> _irParaProximaTela() async {
@@ -1001,9 +1095,13 @@ class _PaymentScreenState extends State<PaymentScreen> {
                   const Icon(Icons.workspace_premium, color: AppColors.primaryRed),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Text('Plano selecionado: $_planoNome',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w600, color: AppColors.primaryRed)),
+                    child: Text(
+                      _planoPreco != null
+                          ? 'Plano selecionado: $_planoNome — ${_planoPreco!.valorFormatado}/mês'
+                          : 'Plano selecionado: $_planoNome',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w600, color: AppColors.primaryRed),
+                    ),
                   ),
                 ],
               ),
@@ -1177,8 +1275,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
           const SizedBox(height: 16),
           if (_metodoPagamento == MetodoPagamento.cartao) _buildCartaoForm(),
           if (_metodoPagamento == MetodoPagamento.pix)
-            _buildAviso('Depois de confirmar, você recebe o código PIX. '
-                'O acesso libera assim que o pagamento cair.'),
+            _buildAviso('Depois de confirmar, você receberá o QR Code e o código Copia e Cola do PIX. '
+                'O pagamento compensa em segundos e seu acesso é liberado automaticamente.'),
           if (_metodoPagamento == MetodoPagamento.boleto)
             _buildAviso('Depois de confirmar, você recebe o boleto. '
                 'O acesso libera após a compensação — até 2 dias úteis.'),
@@ -1199,12 +1297,16 @@ class _PaymentScreenState extends State<PaymentScreen> {
                       height: 20,
                       width: 20,
                       child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                  : Text('Confirmar assinatura',
+                  : Text(
+                      _metodoPagamento == MetodoPagamento.pix
+                          ? 'Gerar PIX e continuar'
+                          : 'Confirmar assinatura',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
                         color: _podeConfirmar ? Colors.white : AppColors.textSecondary,
-                      )),
+                      ),
+                    ),
             ),
           ),
         ],
