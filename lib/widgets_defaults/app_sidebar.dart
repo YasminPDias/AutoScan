@@ -135,6 +135,7 @@ class _AppSidebarState extends State<AppSidebar> {
   void initState() {
     super.initState();
     _loadUserData();
+    AuthStorage.usuarioAtualizadoNotifier.addListener(_loadUserData);
 
     socketService.onNovoChamado = (data) {
       final conversaId = data['conversaId']?.toString();
@@ -156,11 +157,13 @@ class _AppSidebarState extends State<AppSidebar> {
 
   @override
   void dispose() {
+    AuthStorage.usuarioAtualizadoNotifier.removeListener(_loadUserData);
     // limpa os callbacks pra não vazar depois que a sidebar for desmontada
     if (socketService.onNovoChamado != null) socketService.onNovoChamado = null;
     if (socketService.onChamadoDisponivel != null) socketService.onChamadoDisponivel = null;
     super.dispose();
   }
+
 
   Future<void> _loadUserData() async {
     final name = await AuthStorage.getUserName();

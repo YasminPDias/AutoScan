@@ -282,4 +282,26 @@ class StatusPagamento {
   /// Troca de plano ou de método já pendente — o backend recusa outra
   /// com TROCA_PENDENTE, então a UI nem oferece.
   bool get temTrocaPendente => planoAgendadoChave != null || trocaMetodoAgendada;
+
+  /// Downgrade de plano agendado para o próximo vencimento.
+  bool get isDowngradeAgendado =>
+      planoAgendadoChave != null && planoAgendadoChave!.trim().isNotEmpty;
+
+  /// Conta empresarial ativa (origem=EMPRESA, status=ATIVA, plano=EMPRESARIAL).
+  bool get isContaEmpresarialAtiva =>
+      origem == 'EMPRESA' && empresaStatus == 'ATIVA' && planoChave == 'EMPRESARIAL';
+
+  /// Downgrade agendado a partir de uma conta empresarial.
+  bool get isDowngradeEmpresarialAgendado =>
+      isContaEmpresarialAtiva && isDowngradeAgendado;
+
+  /// Contexto pessoal ativo.
+  bool get isPessoal => origem == 'PESSOAL';
+
+  /// Detecta se a transição para cliente individual foi concluída pela API.
+  bool isEfetivadoCliente(String? funcao) =>
+      funcao == 'CLIENTE' && origem == 'PESSOAL' && planoAgendadoChave == null;
 }
+
+/// Alias para o modelo de status do plano conforme especificação.
+typedef StatusPlano = StatusPagamento;

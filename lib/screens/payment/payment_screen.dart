@@ -665,7 +665,9 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
       if (res['success'] == true) {
         final status = res['status'] as StatusPagamento;
-        if (status.temAcesso) {
+        final pronto = status.temAcesso &&
+            (_empresaId == null || status.empresaStatus == 'ATIVA');
+        if (pronto) {
           _irParaProximaTela();
           return;
         }
@@ -685,7 +687,19 @@ class _PaymentScreenState extends State<PaymentScreen> {
   }
 
   Future<void> _tratarErroAssinatura(Map<String, dynamic> result) async {
-    if (result['codigo'] != 'PAGAMENTO_EM_ABERTO') {
+    final codigo = result['codigo']?.toString() ?? '';
+    if (codigo == 'EMPRESA_OBRIGATORIA') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Este plano requer cadastro ou retomada da empresa.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      Navigator.pushReplacementNamed(context, '/criar-empresa');
+      return;
+    }
+
+    if (codigo != 'PAGAMENTO_EM_ABERTO') {
       _mostrarErro(result['message']?.toString() ?? 'Erro ao confirmar assinatura');
       return;
     }

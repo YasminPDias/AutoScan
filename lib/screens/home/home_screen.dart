@@ -27,11 +27,18 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    AuthStorage.usuarioAtualizadoNotifier.addListener(_loadUserData);
     _loadUserData();
     _carregarChamadosAbertos();
     // O vencimento só é conhecido depois disto. Sem await de propósito: o
     // aviso aparece quando os dados chegarem, via ValueListenableBuilder.
-    AssinaturaStore.instancia.carregar();
+    AssinaturaStore.instancia.verificarStatusAcompanhamento();
+  }
+
+  @override
+  void dispose() {
+    AuthStorage.usuarioAtualizadoNotifier.removeListener(_loadUserData);
+    super.dispose();
   }
 
   Future<void> _loadUserData() async {

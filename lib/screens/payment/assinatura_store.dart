@@ -44,6 +44,7 @@ class AssinaturaStore {
   bool get precisaRenovar {
     final s = status.value;
     if (s == null || !s.temAcesso) return false;
+    if (s.planoChave == 'FREE') return false;
     if (s.renovaAutomaticamente) return false;
     final dias = diasParaVencer;
     return dias != null && dias <= 7;
@@ -63,7 +64,17 @@ class AssinaturaStore {
         empresaId: empresaId,
       );
       if (res['success'] == true) {
-        status.value = res['status'] as StatusPagamento;
+        final s = res['status'] as StatusPagamento;
+        status.value = s;
+
+        // Se a chamada foi pessoal (sem empresaId) e detectou a conversão para CLIENTE
+        // enquanto o usuário ainda tinha role antiga no JWT, executa a sequência da seção 7
+        if (empresaId == null) {
+          final role = await AuthStorage.getUserRole();
+          if (role != 'CLIENTE' && s.origem == 'PESSOAL' && s.planoAgendadoChave == null) {
+            await executarTransicaoParaCliente();
+          }
+        }
       } else {
         // Falha de rede não deve derrubar o app inteiro — o guard do backend
         // continua sendo a fonte de verdade sobre acesso.
@@ -74,6 +85,66 @@ class AssinaturaStore {
     }
   }
 
+  /// Executa a sequência obrigatória de atualização após efetivação do downgrade (Seção 7):
+  /// 1. POST /auth/refresh
+  /// 2. Salvar o token retornado
+  /// 3. GET /auth/me usando somente o token novo
+  /// 4. Atualizar o armazenamento local
+  /// 5. Limpar o empresaId ativo do contexto do usuário
+  /// 6. GET /pagamentos/status sem empresaId
+  /// 7. Recarregar menus, permissões e tela de diagnósticos
+  Future<void> executarTransicaoParaCliente() async {
+    final ok = await AuthStorage.atualizarUsuarioDoServidor();
+    if (!ok) return;
+
+    await AuthStorage.limparContextoEmpresarial();
+
+    final token = await AuthStorage.getToken();
+    if (token != null) {
+      final res = await PagamentoService.consultarStatus(token: token);
+      if (res['success'] == true) {
+        status.value = res['status'] as StatusPagamento;
+      }
+    }
+  }
+
+  /// Chamado ao voltar do background, abrir a Home ou voltar de pagamento (Seção 5).
+  Future<void> verificarStatusAcompanhamento() async {
+    final token = await AuthStorage.getToken();
+    if (token == null) return;
+
+    final empId = await AuthStorage.getEmpresaId();
+    final role = await AuthStorage.getUserRole();
+
+    // Se o usuário era ADMIN_EMPRESA ou tem empresa vinculada com agendamento
+    if (empId != null && (role == 'ADMIN_EMPRESA' || role == 'EMPRESA_ADMIN')) {
+      final resEmpresa = await PagamentoService.consultarStatus(
+        token: token,
+        empresaId: empId,
+      );
+
+      // Também consulta a visão do próprio usuário sem empresaId
+      final resPessoal = await PagamentoService.consultarStatus(
+        token: token,
+      );
+
+      if (resPessoal['success'] == true) {
+        final sp = resPessoal['status'] as StatusPagamento;
+        // Detecta efetivação simultânea: funcao=CLIENTE / origem=PESSOAL / planoAgendadoChave=null
+        if (sp.origem == 'PESSOAL' && sp.planoAgendadoChave == null) {
+          await executarTransicaoParaCliente();
+          return;
+        }
+      }
+
+      if (resEmpresa['success'] == true) {
+        status.value = resEmpresa['status'] as StatusPagamento;
+      }
+    } else {
+      await carregar();
+    }
+  }
+
   /// Chamar depois de pagar: o webhook pode levar segundos, então vale
   /// recarregar em vez de confiar no estado antigo.
   Future<void> recarregar({String? empresaId}) => carregar(empresaId: empresaId);
@@ -81,4 +152,4 @@ class AssinaturaStore {
   void limpar() {
     status.value = null;
   }
-}
+}

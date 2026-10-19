@@ -1,3 +1,4 @@
+import 'package:autex/screens/payment/assinatura_store.dart';
 import 'package:autex/services/empresa/utils/cnpj_validator.dart';
 import 'package:autex/services/empresa/utils/consulta_cnpj_service.dart';
 import 'package:flutter/material.dart';
@@ -48,6 +49,8 @@ class _CriarEmpresaScreenState extends State<CriarEmpresaScreen> {
 
   String? _planoId;
   String? _planoNome;
+  bool _isReativacao = false;
+  String? _empresaSuspensaId;
 
   @override
   void didChangeDependencies() {
@@ -58,6 +61,25 @@ class _CriarEmpresaScreenState extends State<CriarEmpresaScreen> {
     final args = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
     _planoId = args?['planoId']?.toString();
     _planoNome = args?['planoNome']?.toString();
+    _isReativacao = args?['reativacao'] == true;
+    _empresaSuspensaId = args?['empresaId']?.toString();
+
+    final empresaSuspensa = args?['empresaSuspensa'] as Map<String, dynamic>?;
+    if (empresaSuspensa != null) {
+      final cnpj = empresaSuspensa['cnpj']?.toString() ?? '';
+      _cnpjController.text = cnpj;
+      _ultimoCnpjConsultado = CnpjValidator.limpar(cnpj);
+      _razaoSocialController.text = empresaSuspensa['razaoSocial']?.toString() ?? '';
+      _nomeFantasiaController.text = empresaSuspensa['nomeFantasia']?.toString() ?? '';
+      _emailController.text = empresaSuspensa['emailContato']?.toString() ?? '';
+      final tel = empresaSuspensa['telefone']?.toString();
+      if (tel != null && tel.isNotEmpty) {
+        _telefoneController.text = _formatarTelefone(tel.replaceAll(RegExp(r'\D'), ''));
+      }
+      _cidadeController.text = empresaSuspensa['cidade']?.toString() ?? '';
+      final uf = empresaSuspensa['estado']?.toString().toUpperCase();
+      if (uf != null && kUfs.contains(uf)) _uf = uf;
+    }
 
     // Sem plano (ex.: refresh no web perdeu os arguments) não adianta deixar
     // o usuário preencher tudo para falhar no pagamento. Volta para Planos.
@@ -212,6 +234,13 @@ class _CriarEmpresaScreenState extends State<CriarEmpresaScreen> {
       if (!mounted) return;
 
       if (result['success'] != true) {
+        if (result['codigo'] == 'EMPRESA_JA_ATIVA') {
+          await AuthStorage.atualizarUsuarioDoServidor();
+          await AssinaturaStore.instancia.recarregar();
+          if (!mounted) return;
+          Navigator.pushReplacementNamed(context, '/home');
+          return;
+        }
         if (result['codigo'] == 'PAGAMENTO_EM_ABERTO' && result['empresaId'] != null) {
           final existingEmpresaId = result['empresaId'].toString();
           Navigator.pushReplacementNamed(
@@ -239,7 +268,7 @@ class _CriarEmpresaScreenState extends State<CriarEmpresaScreen> {
         return;
       }
 
-      final empresaId = (result['data'] as Map<String, dynamic>?)?['id']?.toString();
+      final empresaId = (result['data'] as Map<String, dynamic>?)?['id']?.toString() ?? _empresaSuspensaId;
       if (empresaId == null) {
         _mostrarErro('Resposta inválida do servidor. Tente novamente.');
         return;
@@ -306,6 +335,7 @@ class _CriarEmpresaScreenState extends State<CriarEmpresaScreen> {
                     children: [
                       const EtapasAssinatura(atual: 1),
                       if (_planoNome != null) _buildPlanoBanner(),
+                      if (_isReativacao) _buildReativacaoBanner(),
                       _secao('Identificação'),
                       _buildCnpj(),
                       if (_dadosReceita != null) _buildAvisoReceita(),
@@ -450,6 +480,38 @@ class _CriarEmpresaScreenState extends State<CriarEmpresaScreen> {
     );
   }
 
+  Widget _buildReativacaoBanner() {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 24),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFF2E7D32).withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFF2E7D32).withValues(alpha: 0.3)),
+      ),
+      child: const Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.history, color: Color(0xFF2E7D32), size: 22),
+          SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Reativação de empresa: Recuperamos os dados da sua empresa anterior. '
+              'Você pode revisá-los ou editá-los antes de prosseguir.',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: AppColors.textPrimary,
+                height: 1.3,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+
   Widget _buildCnpj() {
     return _campo(
       controller: _cnpjController,
@@ -545,14 +607,14 @@ class _CriarEmpresaScreenState extends State<CriarEmpresaScreen> {
                 height: 20,
                 width: 20,
                 child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-            : const Row(
+            : Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text('Continuar para pagamento',
-                      style: TextStyle(
+                  Text(_isReativacao ? 'Confirmar dados e prosseguir' : 'Continuar para pagamento',
+                      style: const TextStyle(
                           fontSize: 16, fontWeight: FontWeight.w600, color: Colors.white)),
-                  SizedBox(width: 8),
-                  Icon(Icons.arrow_forward, color: Colors.white, size: 18),
+                  const SizedBox(width: 8),
+                  const Icon(Icons.arrow_forward, color: Colors.white, size: 18),
                 ],
               ),
       ),

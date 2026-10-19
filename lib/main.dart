@@ -33,6 +33,7 @@ import 'services/socket_service.dart';
 import 'services/push_service.dart';
 import 'services/chat_read_tracker.dart';
 import 'services/version/version_watcher.dart';
+import 'screens/payment/assinatura_store.dart';
 import 'widgets/auth_guard.dart';
 
 void main() async {
@@ -51,6 +52,8 @@ void main() async {
       socketService.conectar(token);
       await pushService.inicializar();
       await ChatReadTracker.carregarDaApi(token);
+      unawaited(AuthStorage.atualizarUsuarioDoServidor());
+      unawaited(AssinaturaStore.instancia.verificarStatusAcompanhamento());
     }
   }
 
@@ -114,6 +117,16 @@ class _AutexAppState extends State<AutexApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _sessionTimer?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.resumed) {
+      if (AuthStorage.isLoggedInSync()) {
+        AssinaturaStore.instancia.verificarStatusAcompanhamento();
+      }
+    }
   }
 
   @override

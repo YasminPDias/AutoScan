@@ -204,7 +204,10 @@ class PagamentoService {
     }
   }
 
-  /// Desfaz uma troca agendada.
+  /// Desfaz uma troca agendada de forma idempotente.
+  ///
+  /// Resposta 200: { cancelado: true } ou { cancelado: false }.
+  /// Ambos são tratados como sucesso local.
   static Future<Map<String, dynamic>> cancelarTroca({
     required String token,
     String? empresaId,
@@ -216,7 +219,9 @@ class PagamentoService {
       final response = await ApiClient.delete(path, token: token);
       loggerService.d('cancelarTroca → ${response.statusCode}');
       if (_ok(response.statusCode)) {
-        return {'success': true, 'data': jsonDecode(response.body)};
+        final data = jsonDecode(response.body);
+        final cancelado = data is Map ? (data['cancelado'] != false) : true;
+        return {'success': true, 'data': data, 'cancelado': cancelado};
       }
       return _erro(response.body);
     } catch (e) {
@@ -224,6 +229,25 @@ class PagamentoService {
       return {'success': false, 'message': 'Erro de conexão: $e'};
     }
   }
+
+  /// GET /pagamentos/precos — Lista os preços e planos cadastrados
+  static Future<Map<String, dynamic>> listarPrecos({String? token}) async {
+    try {
+      final path = '/pagamentos/precos';
+      final response = token != null && token.isNotEmpty
+          ? await ApiClient.get(path, token: token)
+          : await ApiClient.get(path, token: '');
+      loggerService.d('listarPrecos → ${response.statusCode}');
+      if (_ok(response.statusCode)) {
+        return {'success': true, 'data': jsonDecode(response.body)};
+      }
+      return _erro(response.body);
+    } catch (e) {
+      loggerService.e('listarPrecos erro: $e');
+      return {'success': false, 'message': 'Erro de conexão: $e'};
+    }
+  }
+
 
   // ─────────────────── Troca de cartão / forma de pagamento ───────────────────
 

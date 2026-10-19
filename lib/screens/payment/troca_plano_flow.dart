@@ -32,6 +32,18 @@ class TrocaPlanoFlow {
     String? empresaId,
   }) async {
     final store = AssinaturaStore.instancia;
+
+    // Funcionários não podem trocar o plano da empresa (Seção 3.1)
+    final role = await AuthStorage.getUserRole();
+    final isFuncionario = role?.toUpperCase() == 'FUNCIONARIO_EMPRESA' || !store.podeGerenciar;
+    if (store.daEmpresa && isFuncionario) {
+      _erro(context, 'Apenas o administrador da empresa pode gerenciar ou trocar o plano.');
+      return false;
+    }
+
+    final resolvedEmpresaId = empresaId ??
+        (store.daEmpresa ? (store.atual?.empresaId ?? await AuthStorage.getEmpresaId()) : null);
+
     final venc = store.atual?.proximoVencimento;
     final ehUpgrade = destino.precoMensal > atual.precoMensal;
 
@@ -59,9 +71,10 @@ class TrocaPlanoFlow {
       context,
       destino: destino,
       metodoPagamento: metodo,
-      empresaId: empresaId,
+      empresaId: resolvedEmpresaId,
     );
   }
+
 
   // ─────────────────────────── Diálogos ───────────────────────────
 
@@ -75,7 +88,7 @@ class TrocaPlanoFlow {
     return showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Mudar para ${destino.nome}?'),
+        title: Text(destino.isFree ? 'Mudar para o plano Free?' : 'Mudar para ${destino.nome}?'),
         content: Text(
           ehUpgrade
               // Explicita a proração: sem isto o cliente acha que vai pagar
@@ -85,9 +98,12 @@ class TrocaPlanoFlow {
                   'faltam no período atual.'
               // Explicita que não perde o que pagou — sem isto o cliente
               // acha que está abrindo mão do período restante.
-              : 'Você continua no ${atual.nome} até ${_data(vencimento)}. '
-                  'A partir daí sua assinatura passa a ser ${destino.nome} '
-                  'por ${destino.precoTexto}/mês.',
+              : destino.isFree
+                  ? 'Você mantém o acesso pago ao ${atual.nome} até ${_data(vencimento)}. '
+                      'A partir dessa data, sua assinatura não será renovada e sua conta passará para o plano Free'
+                      '${atual.isEmpresarial ? ' (a empresa e funcionários serão desativados, e seus diagnósticos continuarão preservados).' : ' (seus diagnósticos continuam preservados).'}'
+                  : 'Você continua no ${atual.nome} até ${_data(vencimento)}. '
+                      'A partir daí sua assinatura passa a ser ${destino.nome} por ${destino.precoTexto}/mês.',
           style: const TextStyle(height: 1.4),
         ),
         actions: [
@@ -98,9 +114,11 @@ class TrocaPlanoFlow {
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(ehUpgrade ? 'Continuar' : 'Confirmar mudança',
-                style: const TextStyle(
-                    color: AppColors.primaryRed, fontWeight: FontWeight.w600)),
+            child: Text(
+              ehUpgrade ? 'Continuar' : (destino.isFree ? 'Confirmar mudança para Free' : 'Confirmar mudança'),
+              style: const TextStyle(
+                  color: AppColors.primaryRed, fontWeight: FontWeight.w600),
+            ),
           ),
         ],
       ),
@@ -175,6 +193,17 @@ class TrocaPlanoFlow {
     if (!context.mounted) return false;
 
     if (res['success'] != true) {
+      final codigo = res['codigo']?.toString();
+      if (codigo == 'PLANO_NAO_EMPRESARIAL') {
+        await AssinaturaStore.instancia.recarregar(empresaId: empresaId);
+        _erro(context, 'Este plano não está disponível para empresas. Status atualizado.');
+        return false;
+      }
+      if (codigo == 'TROCA_PENDENTE') {
+        await AssinaturaStore.instancia.recarregar(empresaId: empresaId);
+        _erro(context, 'Já existe uma alteração de plano agendada.');
+        return false;
+      }
       _erro(context, res['message']?.toString() ?? 'Não foi possível trocar de plano');
       return false;
     }
@@ -374,10 +403,12 @@ class TrocaPlanoFlow {
   }
 
   static void _sucesso(BuildContext context, ResultadoTroca troca) {
+    final ehFree = troca.planoDestino.toUpperCase() == 'FREE';
     final msg = troca.tipo == TipoTroca.upgrade
         ? 'Pronto! Você já está no ${troca.planoDestino}.'
-        : 'Mudança agendada. Você passa para ${troca.planoDestino} '
-            'em ${_data(troca.vigenteEm)}.';
+        : (ehFree
+            ? 'Cancelamento agendado. Você mantém o acesso atual até ${_data(troca.vigenteEm)}, passando então para o plano Free.'
+            : 'Mudança agendada. Você passa para ${troca.planoDestino} em ${_data(troca.vigenteEm)}.');
 
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(msg),

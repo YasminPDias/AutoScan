@@ -1,10 +1,14 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_client.dart';
 
 class AuthStorage {
   static final Map<String, dynamic> _mem = {};
   static SharedPreferences? _prefs;
+
+  /// Notificador global disparado quando os dados do usuário/role mudam (refresh, login, logout).
+  static final ValueNotifier<int> usuarioAtualizadoNotifier = ValueNotifier(0);
 
   static const _keys = [
     'auth_token',
@@ -17,6 +21,8 @@ class AuthStorage {
     'user_member_since',
     'user_is_empresa_admin',
     'user_empresa_id',
+    'user_empresa_status',
+    'user_plano',
   ];
 
   /// Chama uma vez em main() antes de runApp.
@@ -70,6 +76,8 @@ class AuthStorage {
     String? memberSince,
     bool? isEmpresaAdmin,
     String? empresaId,
+    String? empresaStatus,
+    String? plano,
   }) async {
     if (id != null) _set('user_id', id);
     if (name != null) _set('user_name', name);
@@ -80,6 +88,8 @@ class AuthStorage {
     if (memberSince != null) _set('user_member_since', memberSince);
     if (isEmpresaAdmin != null) _setBool('user_is_empresa_admin', isEmpresaAdmin);
     if (empresaId != null) _set('user_empresa_id', empresaId);
+    if (empresaStatus != null) _set('user_empresa_status', empresaStatus);
+    if (plano != null) _set('user_plano', plano);
   }
 
   static Map<String, dynamic>? _getJwtPayload() {
@@ -142,6 +152,8 @@ class AuthStorage {
 
   static Future<String?> getUserPhone() async => _get('user_phone') as String?;
   static Future<String?> getUserMemberSince() async => _get('user_member_since') as String?;
+  static Future<String?> getEmpresaStatus() async => _get('user_empresa_status') as String?;
+  static Future<String?> getPlano() async => _get('user_plano') as String?;
 
   /// Retorna se é admin da empresa verificando o JWT token assinado
   static Future<bool> isEmpresaAdmin() async {
@@ -159,10 +171,19 @@ class AuthStorage {
     return _get('user_is_empresa_admin') == true;
   }
 
+  /// Limpa o contexto empresarial após efetivação do downgrade ou 403 em rota empresarial.
+  static Future<void> limparContextoEmpresarial() async {
+    _remove('user_empresa_id');
+    _setBool('user_is_empresa_admin', false);
+    _remove('user_empresa_status');
+    usuarioAtualizadoNotifier.value++;
+  }
+
   static Future<void> clear() async {
     for (final key in _keys) {
       _remove(key);
     }
+    usuarioAtualizadoNotifier.value++;
   }
 
   /// Retorna true se há token salvo em memória E ele ainda não expirou (validação síncrona).
@@ -207,12 +228,26 @@ class AuthStorage {
     return isLoggedInSync();
   }
 
+  static Future<bool>? _refreshFuture;
+
   /// Relê o usuário do servidor e troca o token.
   ///
+  /// Executa sem disparar chamadas paralelas com o token antigo (single-flight).
   /// A função mora no JWT: sem o refresh, getUserRole()/isEmpresaAdmin()
-  /// continuam dizendo CLIENTE depois da promoção. O token anterior deixa de
-  /// valer no backend — não dispare outras requisições em paralelo com isto.
+  /// continuam dizendo CLIENTE depois da promoção ou vice-versa.
   static Future<bool> atualizarUsuarioDoServidor() async {
+    if (_refreshFuture != null) {
+      return _refreshFuture!;
+    }
+    _refreshFuture = _executarAtualizacaoUsuario();
+    try {
+      return await _refreshFuture!;
+    } finally {
+      _refreshFuture = null;
+    }
+  }
+
+  static Future<bool> _executarAtualizacaoUsuario() async {
     final token = await getToken();
     if (token == null) return false;
 
@@ -229,16 +264,24 @@ class AuthStorage {
 
       final funcao = data['funcao']?.toString();
       final empresaId = data['empresaId']?.toString();
+      final empresaStatus = data['empresaStatus']?.toString() ??
+          (data['empresa'] is Map ? data['empresa']['status']?.toString() : null);
+      final plano = data['plano'] is Map
+          ? (data['plano']['planoChave'] ?? data['plano']['nome'])?.toString()
+          : data['plano']?.toString();
 
       await saveUser(
         role: funcao,
         isEmpresaAdmin: funcao == 'ADMIN_EMPRESA',
+        empresaStatus: empresaStatus,
+        plano: plano,
       );
       if (empresaId != null && empresaId.isNotEmpty) {
         await saveUser(empresaId: empresaId);
       } else {
         _remove('user_empresa_id'); // saveUser não apaga com null
       }
+      usuarioAtualizadoNotifier.value++;
       return true;
     } catch (_) {
       return false;
@@ -255,3 +298,4 @@ class AuthStorage {
     return body.trim();
   }
 }
+

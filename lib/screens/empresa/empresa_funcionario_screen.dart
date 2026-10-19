@@ -377,8 +377,8 @@ class _ModalAdicionarFuncionarioState extends State<_ModalAdicionarFuncionario> 
   final _telefoneController = TextEditingController();
   final _senhaController = TextEditingController();
 
-  // valores agora batem com o enum do backend
-  String _papel = 'FUNCIONARIO_EMPRESA';
+  // Criado automaticamente como funcionário da empresa
+  static const _papel = 'FUNCIONARIO_EMPRESA';
   bool _isLoading = false;
   bool _senhaVisivel = false;
 
@@ -538,33 +538,6 @@ class _ModalAdicionarFuncionarioState extends State<_ModalAdicionarFuncionario> 
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: AppColors.iconBackground,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Papel na empresa',
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                      const SizedBox(height: 8),
-                      Column(
-                        children: [
-                          _buildPapelOption(
-                            'FUNCIONARIO_EMPRESA', 'Membro', 'Usa o sistema normalmente'),
-                          const SizedBox(height: 8),
-                          _buildPapelOption(
-                            'ADMIN_EMPRESA', 'Admin', 'Gerencia funcionários'),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
                     color: const Color(0xFFFFF3CD),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: const Color(0xFFFFD700).withValues(alpha: 0.5)),
@@ -630,51 +603,6 @@ class _ModalAdicionarFuncionarioState extends State<_ModalAdicionarFuncionario> 
           ),
         ),
         validator: validator,
-      ),
-    );
-  }
-
-  Widget _buildPapelOption(String valor, String titulo, String descricao) {
-    final selected = _papel == valor;
-    return GestureDetector(
-      onTap: () => setState(() => _papel = valor),
-      child: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.primaryRed.withValues(alpha: 0.08) : Colors.white,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: selected ? AppColors.primaryRed : AppColors.border,
-            width: selected ? 1.5 : 1,
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-                  color: selected ? AppColors.primaryRed : AppColors.textLight,
-                  size: 16,
-                ),
-                const SizedBox(width: 6),
-                Text(titulo,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13,
-                      color: selected ? AppColors.primaryRed : AppColors.textPrimary,
-                    )),
-              ],
-            ),
-            const SizedBox(height: 2),
-            Padding(
-              padding: const EdgeInsets.only(left: 22),
-              child: Text(descricao,
-                  style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
-            ),
-          ],
-        ),
       ),
     );
   }

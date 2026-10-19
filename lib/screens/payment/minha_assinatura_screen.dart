@@ -86,11 +86,14 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Cancelar assinatura?'),
         content: Text(
-          // Deixa claro que não perde o que já pagou — sem isto o cliente
-          // adia o cancelamento achando que perde acesso na hora, e depois
-          // reclama de ter sido cobrado de novo.
-          'Você mantém o acesso até ${_data(s.proximoVencimento)}. '
-          'Depois dessa data a assinatura não será renovada.',
+          s.origem == 'EMPRESA'
+              ? 'Você mantém o acesso pago até ${_data(s.proximoVencimento)}. '
+                  'Depois dessa data a assinatura não será renovada, a empresa e os funcionários '
+                  'serão desativados, sua conta passará para o plano Free e seus diagnósticos '
+                  'continuarão preservados.'
+              : 'Você mantém o acesso pago até ${_data(s.proximoVencimento)}. '
+                  'Depois dessa data a assinatura não será renovada e sua conta passará para o plano Free '
+                  '(seus diagnósticos continuarão preservados).',
           style: const TextStyle(height: 1.4),
         ),
         actions: [
@@ -101,7 +104,7 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Cancelar',
+            child: const Text('Cancelar assinatura',
                 style: TextStyle(
                     color: AppColors.primaryRed, fontWeight: FontWeight.w600)),
           ),
@@ -114,15 +117,26 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
     final token = await AuthStorage.getToken();
     if (!mounted || token == null) return;
 
+    final empId = widget.empresaId ?? s.empresaId ?? await AuthStorage.getEmpresaId();
+
     final res = await PagamentoService.cancelar(
       token: token,
-      empresaId: widget.empresaId,
+      empresaId: s.origem == 'EMPRESA' ? empId : null,
     );
     if (!mounted) return;
 
     if (res['success'] == true) {
-      await AssinaturaStore.instancia.recarregar(empresaId: widget.empresaId);
+      await AssinaturaStore.instancia.recarregar(empresaId: s.origem == 'EMPRESA' ? empId : null);
       if (mounted) await _carregar();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Cancelamento agendado. Seu acesso continua até o próximo vencimento.'),
+            backgroundColor: Color(0xFF2E7D32),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -143,6 +157,76 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
     );
     if (renovou == true && mounted) await _carregar();
   }
+
+  Future<void> _cancelarTrocaAgendada() async {
+    final s = _status;
+    if (s == null) return;
+
+    final ehCancelamento = s.cancelamentoAgendado || s.planoAgendadoChave == 'FREE';
+    final confirmou = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(ehCancelamento ? 'Manter assinatura atual?' : 'Cancelar mudança de plano?'),
+        content: Text(
+          ehCancelamento
+              ? 'Deseja desistir do cancelamento e continuar com a assinatura do plano ${s.planoNome ?? s.planoChave}?'
+              : 'Deseja cancelar o agendamento de mudança para o plano '
+                  '${s.planoAgendadoNome ?? s.planoAgendadoChave}?\n\n'
+                  'Sua assinatura continuará sendo ${s.planoNome ?? s.planoChave}${s.origem == 'EMPRESA' ? ' e a empresa permanecerá ativa.' : '.'}',
+          style: const TextStyle(height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Voltar',
+                style: TextStyle(color: AppColors.textSecondary)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(ehCancelamento ? 'Manter assinatura' : 'Confirmar cancelamento',
+                style: const TextStyle(
+                    color: AppColors.primaryRed, fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmou != true || !mounted) return;
+
+    final token = await AuthStorage.getToken();
+    if (!mounted || token == null) return;
+
+    final empId = widget.empresaId ?? s.empresaId ?? await AuthStorage.getEmpresaId();
+
+    final res = await PagamentoService.cancelarTroca(
+      token: token,
+      empresaId: s.origem == 'EMPRESA' ? empId : null,
+    );
+    if (!mounted) return;
+
+    if (res['success'] == true) {
+      await AssinaturaStore.instancia.recarregar(empresaId: s.origem == 'EMPRESA' ? empId : null);
+      if (mounted) await _carregar();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(ehCancelamento ? 'Cancelamento revertido com sucesso.' : 'Mudança de plano cancelada com sucesso.'),
+            backgroundColor: const Color(0xFF2E7D32),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['message']?.toString() ?? 'Não foi possível cancelar o agendamento.'),
+          backgroundColor: AppColors.primaryRed,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
 
   Future<void> _gerenciarPagamento() async {
     final s = _status;
@@ -343,7 +427,22 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
               s.metodoPagamentoAgendado!.label,
             ),
 
-          if (s.trocaMetodoAgendada) ...[
+          if (s.isDowngradeAgendado) ...[
+            const SizedBox(height: 16),
+            _aviso(
+              Icons.schedule,
+              s.planoAgendadoChave == 'FREE'
+                  ? 'Cancelamento agendado. Seu acesso continua até ${_data(s.proximoVencimento)}. A partir dessa data, sua conta passará para o plano Free.'
+                  : 'Sua mudança para o plano ${s.planoAgendadoNome ?? s.planoAgendadoChave} está agendada para ${_data(s.proximoVencimento)}.',
+            ),
+          ] else if (s.cancelamentoAgendado) ...[
+            const SizedBox(height: 16),
+            _aviso(
+              Icons.info_outline,
+              'Cancelamento agendado. Seu acesso continua até '
+              '${_data(s.proximoVencimento)}. A partir dessa data, sua conta passará para o plano Free.',
+            ),
+          ] else if (s.trocaMetodoAgendada) ...[
             const SizedBox(height: 16),
             _aviso(
               Icons.swap_horiz,
@@ -355,13 +454,8 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
                   : 'Troca para cartão agendada. A partir de '
                       '${_data(s.proximoVencimento)} a renovação será automática.',
             ),
-          ] else if (s.cancelamentoAgendado) ...[
-            const SizedBox(height: 16),
-            _aviso(
-              Icons.info_outline,
-              'Cancelamento agendado. Seu acesso continua até '
-              '${_data(s.proximoVencimento)}.',
-            ),
+          ] else if (s.planoChave == 'FREE') ...[
+            // Plano gratuito não expira
           ] else if (vencido) ...[
             const SizedBox(height: 16),
             _aviso(Icons.error_outline, 'Sua assinatura venceu.', erro: true),
@@ -376,6 +470,7 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
             ),
           ],
         ],
+
       ),
     );
   }
@@ -387,10 +482,10 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
 
   Widget _buildTagStatus(StatusPagamento s) {
     final (texto, cor) = switch (s.status) {
-      StatusAssinatura.ativa when s.temAcesso => ('Ativa', const Color(0xFF2E7D32)),
+      StatusAssinatura.ativa when s.temAcesso => (s.planoChave == 'FREE' ? 'Gratuito' : 'Ativa', const Color(0xFF2E7D32)),
       StatusAssinatura.pendente => ('Aguardando', const Color(0xFFF9A825)),
       StatusAssinatura.inadimplente => ('Pendência', AppColors.primaryRed),
-      _ => ('Inativa', AppColors.textSecondary),
+      _ => (s.planoChave == 'FREE' && s.temAcesso ? 'Gratuito' : 'Inativa', s.planoChave == 'FREE' && s.temAcesso ? const Color(0xFF2E7D32) : AppColors.textSecondary),
     };
 
     return Container(
@@ -485,13 +580,42 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
 
   Widget _buildAcoes() {
     final s = _status!;
-    final podeRenovar = _naoRenovaSozinho && s.status != StatusAssinatura.pendente;
-    final podeCancelar = s.temAcesso && !s.cancelamentoAgendado;
-    final podeGerenciarPagamento = TrocaPagamentoFlow.podeGerenciar(s);
+
+    // Funcionários não devem ver ações de cobrança (Seção 1)
+    if (!s.podeGerenciar) {
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.divider.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: const Center(
+          child: Text(
+            'Esta assinatura é gerenciada pelo administrador da sua empresa.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+          ),
+        ),
+      );
+    }
+
+    final podeRenovar = _naoRenovaSozinho && s.status != StatusAssinatura.pendente && s.planoChave != 'FREE';
+    final podeCancelar = s.temAcesso && s.planoChave != 'FREE' && !s.cancelamentoAgendado && !s.isDowngradeAgendado;
+    final podeGerenciarPagamento = TrocaPagamentoFlow.podeGerenciar(s) && s.planoChave != 'FREE';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (s.isDowngradeAgendado || s.cancelamentoAgendado) ...[
+          _botaoSecundario(
+            icone: Icons.cancel_schedule_send_outlined,
+            texto: s.cancelamentoAgendado || s.planoAgendadoChave == 'FREE'
+                ? 'Cancelar cancelamento (manter plano)'
+                : 'Cancelar mudança de plano',
+            onPressed: _cancelarTrocaAgendada,
+          ),
+          const SizedBox(height: 10),
+        ],
         if (podeRenovar)
           ElevatedButton(
             onPressed: _renovar,
@@ -533,6 +657,7 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
       ],
     );
   }
+
 
   Widget _botaoSecundario({
     required IconData icone,

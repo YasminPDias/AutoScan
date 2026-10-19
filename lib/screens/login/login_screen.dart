@@ -264,33 +264,37 @@ class _LoginScreenState extends State<LoginScreen> {
               empresaId = d['empresaId']?.toString() ?? 
                           d['empresa']?['id']?.toString() ?? 
                           d['empresa']?['_id']?.toString();
+              final empresaStatus = d['empresaStatus']?.toString() ?? d['empresa']?['status']?.toString();
+              final plano = d['plano']?.toString();
+
+              await AuthStorage.saveUser(
+                id: userId,
+                name: resolvedFullName.isNotEmpty
+                    ? resolvedFullName
+                    : (isSameUser &&
+                              currentName != null &&
+                              currentName.trim().isNotEmpty
+                          ? currentName
+                          : null),
+                email: userEmail,
+                profilePhoto: fotoPerfil ?? (isSameUser ? currentPhoto : null),
+                role: userRole.isNotEmpty ? userRole : null,
+                phone: userPhone.isNotEmpty ? userPhone : null,
+                memberSince: userMemberSince.isNotEmpty ? userMemberSince : null,
+                isEmpresaAdmin: isEmpresaAdmin,
+                empresaId: empresaId,
+                empresaStatus: empresaStatus,
+                plano: plano,
+              );
             }
           }
         } catch (_) {}
-
-        await AuthStorage.saveUser(
-          id: userId,
-          name: resolvedFullName.isNotEmpty
-              ? resolvedFullName
-              : (isSameUser &&
-                        currentName != null &&
-                        currentName.trim().isNotEmpty
-                    ? currentName
-                    : null),
-          email: userEmail,
-          profilePhoto: fotoPerfil ?? (isSameUser ? currentPhoto : null),
-          role: userRole.isNotEmpty ? userRole : null,
-          phone: userPhone.isNotEmpty ? userPhone : null,
-          memberSince: userMemberSince.isNotEmpty ? userMemberSince : null,
-          isEmpresaAdmin: isEmpresaAdmin,
-          empresaId: empresaId,
-        );
-        if (!mounted) return;
 
         if (token.isNotEmpty) {
           socketService.conectar(token);
           await pushService.inicializar();
           await ChatReadTracker.carregarDaApi(token);
+          AssinaturaStore.instancia.carregar();
         }
 
         if (!mounted) return;

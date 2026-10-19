@@ -122,6 +122,31 @@ class EmpresaService {
     }
   }
 
+  /// Empresa histórica do titular disponível para reativação (status=SUSPENSA).
+  /// 200 → {success: true, data: {id, ...}} · 404 → {success: false, semEmpresa: true}
+  static Future<Map<String, dynamic>> buscarSuspensa({
+    required String token,
+  }) async {
+    try {
+      final response = await ApiClient.get(
+        '/empresa/minha?status=SUSPENSA',
+        token: token,
+      );
+      loggerService.d('buscarSuspensa → ${response.statusCode}');
+      if (response.statusCode == 200) {
+        return {'success': true, 'data': jsonDecode(response.body)};
+      }
+      if (response.statusCode == 404) {
+        return {'success': false, 'semEmpresa': true};
+      }
+      return {'success': false, 'message': _extractError(response.body)};
+    } catch (e) {
+      loggerService.e('buscarSuspensa erro: $e');
+      return {'success': false, 'message': 'Erro de conexão: $e'};
+    }
+  }
+
+
   /// GET /empresa — [ADMIN] Lista todas as empresas cadastradas no sistema
   static Future<Map<String, dynamic>> listarTodas({
     required String token,

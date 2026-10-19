@@ -1,4 +1,5 @@
 import 'package:autex/screens/payment/assinatura_store.dart';
+import 'package:autex/services/payment/pagamento_service.dart';
 import 'package:flutter/material.dart';
 import '../../theme/app_colors.dart';
 import '../../layouts/desktop_layout.dart';
@@ -23,6 +24,9 @@ class _PlansScreenState extends State<PlansScreen> {
   String? _errorMessage;
   String? _planoSelecionadoId;
 
+  String? _userRole;
+  bool _isEmpresaAdmin = false;
+
   /// Plano cujo botão está processando (evita duplo clique).
   String? _processandoId;
 
@@ -31,6 +35,13 @@ class _PlansScreenState extends State<PlansScreen> {
   /// Comparação por CHAVE, não por nome: nome muda com marketing e o badge
   /// "Atual" pararia de aparecer sem ninguém perceber.
   String? _planoAtualChave;
+
+  bool get _isFuncionarioEmpresa {
+    final store = AssinaturaStore.instancia;
+    if (!store.daEmpresa) return false;
+    final role = _userRole?.trim().toUpperCase();
+    return role == 'FUNCIONARIO_EMPRESA' || !store.podeGerenciar;
+  }
 
   @override
   void initState() {
@@ -43,6 +54,9 @@ class _PlansScreenState extends State<PlansScreen> {
       _isLoading = true;
       _errorMessage = null;
     });
+
+    final role = await AuthStorage.getUserRole();
+    final isEmpAdmin = await AuthStorage.isEmpresaAdmin();
 
     // O store é carregado no boot. Se ainda estiver vazio, carrega aqui —
     // a tela de planos é justamente onde o cliente precisa ver o que já tem.
@@ -57,6 +71,8 @@ class _PlansScreenState extends State<PlansScreen> {
       setState(() {
         _planos = planos;
         _isLoading = false;
+        _userRole = role;
+        _isEmpresaAdmin = isEmpAdmin;
         _planoAtualChave = store.planoChave;
 
         // Pré-seleciona o plano atual em vez do primeiro da lista: é o
@@ -70,10 +86,13 @@ class _PlansScreenState extends State<PlansScreen> {
     } else {
       setState(() {
         _isLoading = false;
+        _userRole = role;
+        _isEmpresaAdmin = isEmpAdmin;
         _errorMessage = result['message']?.toString();
       });
     }
   }
+
 
   void _selecionarPlano(PlanoModel plano) {
     if (!mounted) return;
@@ -102,19 +121,24 @@ class _PlansScreenState extends State<PlansScreen> {
   }
 
   Future<void> _executarAssinatura(PlanoModel plano) async {
-    final temAcesso = AssinaturaStore.instancia.temAcesso;
+    final store = AssinaturaStore.instancia;
+    final planoAtualChave = store.planoChave;
+    final temPlanoPago = store.temAcesso && planoAtualChave != null && planoAtualChave != 'FREE';
 
-    // Já é cliente: o caminho é TROCA, não nova assinatura. Mandar para
-    // /pagamento daria um formulário inteiro que o backend recusa no fim.
-    // (Testado ANTES do isFree: quem tem plano pago e clica no Free quer
-    // fazer downgrade, não ver "você já está no Free+".)
-    if (temAcesso) {
+    // Se usuário é funcionário de empresa, não pode assinar ou trocar plano
+    if (_isFuncionarioEmpresa) {
+      _snack('Apenas o administrador da empresa pode gerenciar o plano.');
+      return;
+    }
+
+    // Já é cliente de plano PAGO: o caminho é TROCA (inclusive para o Free)
+    if (temPlanoPago) {
       await _trocarDePlano(plano);
       return;
     }
 
     if (plano.isFree) {
-      _snack('Você já está no plano Free+');
+      _snack('Você já está no plano Free');
       return;
     }
 
@@ -134,9 +158,37 @@ class _PlansScreenState extends State<PlansScreen> {
       return;
     }
 
-    // Plano empresarial: se o usuário já cadastrou a empresa e parou no
-    // pagamento, retoma de lá em vez de criar outra empresa (que daria
-    // "CNPJ já cadastrado" ou deixaria empresa órfã).
+    // Plano empresarial contratado a partir de conta individual (Seção 9.1):
+    // 1. Busca a empresa histórica do titular com status SUSPENSA
+    Map<String, dynamic>? empresaSuspensa;
+    String? empresaSuspensaId;
+    try {
+      final susp = await EmpresaService.buscarSuspensa(token: token);
+      if (susp['success'] == true && susp['data'] != null) {
+        empresaSuspensa = (susp['data'] as Map<String, dynamic>);
+        empresaSuspensaId = empresaSuspensa['id']?.toString() ?? empresaSuspensa['_id']?.toString();
+      }
+    } catch (_) {}
+
+    if (!mounted) return;
+
+    if (empresaSuspensaId != null && empresaSuspensa != null) {
+      _snack('Identificamos sua empresa anterior. Retomando dados para reativação…');
+      Navigator.pushNamed(
+        context,
+        '/empresa/criar',
+        arguments: {
+          'planoId': plano.id,
+          'planoNome': plano.nome,
+          'empresaId': empresaSuspensaId,
+          'empresaSuspensa': empresaSuspensa,
+          'reativacao': true,
+        },
+      );
+      return;
+    }
+
+    // 2. Se não houver empresa suspensa, verifica empresa PENDENTE_PAGAMENTO
     String? empresaPendenteId;
     try {
       final pend = await EmpresaService.buscarPendente(token: token);
@@ -144,8 +196,7 @@ class _PlansScreenState extends State<PlansScreen> {
         empresaPendenteId = (pend['data'] as Map<String, dynamic>?)?['id']?.toString();
       }
     } catch (_) {
-      // Sem resposta: segue para o cadastro. O POST /empresas idempotente
-      // no backend devolve a pendente se ela existir.
+      // Sem resposta: segue para o cadastro
     }
     if (!mounted) return;
 
@@ -170,10 +221,6 @@ class _PlansScreenState extends State<PlansScreen> {
   }
 
   /// Troca de plano para quem já assina.
-  ///
-  /// A direção (upgrade ou downgrade) é decidida pelo BACKEND comparando os
-  /// preços. Aqui a comparação serve só para o texto do diálogo — se as duas
-  /// divergirem, quem manda é o servidor.
   Future<void> _trocarDePlano(PlanoModel destino) async {
     final store = AssinaturaStore.instancia;
     final atual = _planos
@@ -186,24 +233,48 @@ class _PlansScreenState extends State<PlansScreen> {
     }
 
     // Pessoal → empresarial NÃO é uma simples troca de preço: exige empresa
-    // cadastrada e a promoção para ADMIN_EMPRESA. Se o TrocaPlanoFlow /
-    // backend não tratar isso, o cliente fica com plano empresarial sem
-    // empresa. Ver NOTAS_BACKEND.md, item 5.
+    // cadastrada e a promoção para ADMIN_EMPRESA (Seção 9).
     if (destino.isEmpresarial && !atual.isEmpresarial) {
       final ok = await _confirmarMigracaoEmpresarial(destino);
       if (ok != true || !mounted) return;
+
+      final token = await AuthStorage.getToken();
+      Map<String, dynamic>? empresaSuspensa;
+      String? empresaSuspensaId;
+      if (token != null) {
+        try {
+          final susp = await EmpresaService.buscarSuspensa(token: token);
+          if (susp['success'] == true && susp['data'] != null) {
+            empresaSuspensa = (susp['data'] as Map<String, dynamic>);
+            empresaSuspensaId = empresaSuspensa['id']?.toString() ?? empresaSuspensa['_id']?.toString();
+          }
+        } catch (_) {}
+      }
+
+      if (!mounted) return;
+
       Navigator.pushNamed(
         context,
         '/empresa/criar',
-        arguments: {'planoId': destino.id, 'planoNome': destino.nome, 'migracao': true},
+        arguments: {
+          'planoId': destino.id,
+          'planoNome': destino.nome,
+          'empresaId': empresaSuspensaId,
+          'empresaSuspensa': empresaSuspensa,
+          'reativacao': empresaSuspensaId != null,
+          'migracao': true,
+        },
       );
       return;
     }
+
+    final empId = store.atual?.empresaId ?? await AuthStorage.getEmpresaId();
 
     final trocou = await TrocaPlanoFlow.iniciar(
       context,
       destino: destino,
       atual: atual,
+      empresaId: empId,
     );
 
     if (trocou && mounted) await _carregar();
@@ -234,12 +305,75 @@ class _PlansScreenState extends State<PlansScreen> {
     );
   }
 
-  /// Texto do botão. Um clique já executa a ação (sem a etapa intermediária
-  /// "Selecionar"), então o rótulo precisa dizer exatamente o que acontece.
-  String _rotuloAcao(PlanoModel plano) {
-    final temAcesso = AssinaturaStore.instancia.temAcesso;
+  Future<void> _cancelarTrocaAgendada() async {
+    final store = AssinaturaStore.instancia;
+    final s = store.atual;
+    if (s == null) return;
 
-    if (!temAcesso) {
+    final ehCancelamento = s.cancelamentoAgendado || s.planoAgendadoChave == 'FREE';
+    final confirmou = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(ehCancelamento ? 'Manter plano atual?' : 'Cancelar mudança de plano?'),
+        content: Text(
+          ehCancelamento
+              ? 'Deseja desistir do cancelamento e continuar com a assinatura do plano ${s.planoNome ?? s.planoChave}?'
+              : 'Deseja cancelar o agendamento de mudança para o plano ${s.planoAgendadoNome ?? s.planoAgendadoChave}?\n\n'
+                  'Sua assinatura continuará sendo ${s.planoNome ?? s.planoChave}${s.origem == 'EMPRESA' ? ' e a empresa permanecerá ativa.' : '.'}',
+          style: const TextStyle(height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Voltar', style: TextStyle(color: AppColors.textSecondary)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(ehCancelamento ? 'Manter plano' : 'Confirmar cancelamento',
+                style: const TextStyle(color: AppColors.primaryRed, fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmou != true || !mounted) return;
+
+    final token = await AuthStorage.getToken();
+    if (!mounted || token == null) return;
+
+    final empId = s.empresaId ?? await AuthStorage.getEmpresaId();
+
+    final res = await PagamentoService.cancelarTroca(
+      token: token,
+      empresaId: s.origem == 'EMPRESA' ? empId : null,
+    );
+    if (!mounted) return;
+
+    if (res['success'] == true) {
+      await AssinaturaStore.instancia.recarregar(empresaId: s.origem == 'EMPRESA' ? empId : null);
+      if (mounted) await _carregar();
+      _snack(ehCancelamento ? 'Cancelamento revertido com sucesso.' : 'Mudança de plano cancelada com sucesso.');
+    } else {
+      _snack(res['message']?.toString() ?? 'Não foi possível cancelar o agendamento.');
+    }
+  }
+
+  String _data(DateTime? d) {
+    if (d == null) return 'o vencimento';
+    return '${d.day.toString().padLeft(2, '0')}/'
+        '${d.month.toString().padLeft(2, '0')}/${d.year}';
+  }
+
+  /// Texto do botão. Um clique já executa a ação.
+  String _rotuloAcao(PlanoModel plano) {
+    if (_isFuncionarioEmpresa) {
+      return 'Gerenciado pela empresa';
+    }
+
+    final store = AssinaturaStore.instancia;
+    final temPlanoPago = store.temAcesso && _planoAtualChave != null && _planoAtualChave != 'FREE';
+
+    if (!temPlanoPago) {
       if (plano.isFree) return 'Usar grátis';
       if (plano.isEmpresarial) return 'Assinar para minha empresa';
       return 'Assinar agora';
@@ -250,10 +384,13 @@ class _PlansScreenState extends State<PlansScreen> {
         .firstOrNull;
     if (atual == null) return 'Mudar para este plano';
 
+    if (plano.isFree) return 'Mudar para o Free';
+
     return plano.precoMensal > atual.precoMensal
         ? 'Fazer upgrade'
         : 'Mudar para este plano';
   }
+
 
   @override
   Widget build(BuildContext context) {
@@ -305,6 +442,7 @@ class _PlansScreenState extends State<PlansScreen> {
                               ),
                             ),
                             const SizedBox(height: 40),
+                            _buildBannerAgendado(),
                             LayoutBuilder(
                               builder: (context, constraints) {
                                 return _buildGridPlanos(constraints.maxWidth);
@@ -315,6 +453,55 @@ class _PlansScreenState extends State<PlansScreen> {
                       ),
                     ),
                   ),
+      ),
+    );
+  }
+
+  Widget _buildBannerAgendado() {
+    final s = AssinaturaStore.instancia.atual;
+    if (s == null || (s.planoAgendadoChave == null && !s.cancelamentoAgendado)) return const SizedBox.shrink();
+
+    final ehFree = s.planoAgendadoChave == 'FREE' || s.cancelamentoAgendado;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 24),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF9A825).withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFF9A825).withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.schedule, color: Color(0xFFF57F17), size: 24),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(
+              ehFree
+                  ? 'Cancelamento agendado para ${_data(s.proximoVencimento)}. Seu acesso atual continua até lá.'
+                  : 'Sua mudança para o plano ${s.planoAgendadoNome ?? s.planoAgendadoChave} está agendada para ${_data(s.proximoVencimento)}.',
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ),
+          if (s.podeGerenciar) ...[
+            const SizedBox(width: 12),
+            OutlinedButton(
+              onPressed: _cancelarTrocaAgendada,
+              style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: AppColors.primaryRed),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+              child: Text(
+                ehFree ? 'Manter plano' : 'Cancelar mudança',
+                style: const TextStyle(color: AppColors.primaryRed),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -402,8 +589,10 @@ class _PlansScreenState extends State<PlansScreen> {
     final isSelected = _planoSelecionadoId == plano.id;
     final isAtual =
         _planoAtualChave != null && plano.chave == _planoAtualChave;
+    final isAgendado = plano.chave != null &&
+        plano.chave == AssinaturaStore.instancia.atual?.planoAgendadoChave;
     final processando = _processandoId == plano.id;
-    final bloqueado = isAtual || (_processandoId != null && !processando);
+    final bloqueado = isAtual || isAgendado || (_processandoId != null && !processando) || _isFuncionarioEmpresa;
 
     final cardContent = Padding(
       padding: const EdgeInsets.all(20),
@@ -516,7 +705,7 @@ class _PlansScreenState extends State<PlansScreen> {
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Text(
-                              isAtual ? 'Plano atual' : _rotuloAcao(plano),
+                              isAtual ? 'Plano atual' : (isAgendado ? 'Mudança agendada' : _rotuloAcao(plano)),
                               style: const TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
@@ -524,7 +713,7 @@ class _PlansScreenState extends State<PlansScreen> {
                             ),
                           ),
                         ),
-                        if (!isAtual)
+                        if (!isAtual && !isAgendado)
                           const Padding(
                             padding: EdgeInsets.only(left: 8),
                             child: Icon(Icons.arrow_forward, size: 18),

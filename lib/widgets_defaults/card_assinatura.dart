@@ -20,13 +20,12 @@ class CardAssinatura extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isFuncionario = userRole?.trim().toUpperCase() == 'FUNCIONARIO_EMPRESA';
-
     return ValueListenableBuilder<StatusPagamento?>(
       valueListenable: AssinaturaStore.instancia.status,
       builder: (context, status, _) {
+        final ehFuncionarioPorRole = userRole?.trim().toUpperCase() == 'FUNCIONARIO_EMPRESA';
         final podeGerenciar = AssinaturaStore.instancia.podeGerenciar;
-        final isFuncionario = !podeGerenciar;
+        final isFuncionario = ehFuncionarioPorRole || !podeGerenciar;
 
         return Card(
           margin: EdgeInsets.zero,
@@ -81,25 +80,27 @@ class CardAssinatura extends StatelessWidget {
 
   Widget _buildComAssinatura(StatusPagamento s, bool isFuncionario) {
     final dias = s.proximoVencimento?.difference(DateTime.now()).inDays;
+    final naoRenovaSozinho = s.metodoPagamento != MetodoPagamento.cartao;
 
-    final naoRenovaSozinho = !s.renovaAutomaticamente;
+    final empresaSuspensaReal = s.origem == 'EMPRESA' && s.empresaStatus == 'SUSPENSA';
     final alerta = !s.temAcesso ||
         s.cancelamentoEfetivo ||
-        s.empresaStatus == 'SUSPENSA' ||
+        empresaSuspensaReal ||
+        s.isDowngradeAgendado ||
         (naoRenovaSozinho && dias != null && dias <= 7);
 
     final (rotulo, cor) = switch (s.status) {
-      StatusAssinatura.ativa when s.temAcesso => ('Ativa', const Color(0xFF2E7D32)),
+      StatusAssinatura.ativa when s.temAcesso => (s.planoChave == 'FREE' ? 'Gratuito' : 'Ativa', const Color(0xFF2E7D32)),
       StatusAssinatura.pendente => ('Aguardando', const Color(0xFFF9A825)),
       StatusAssinatura.inadimplente => ('Pendência', AppColors.primaryRed),
-      _ => (s.empresaStatus == 'SUSPENSA' ? 'Suspensa' : 'Inativa', AppColors.textSecondary),
+      _ => (empresaSuspensaReal ? 'Suspensa' : (s.planoChave == 'FREE' && s.temAcesso ? 'Gratuito' : 'Inativa'), s.planoChave == 'FREE' && s.temAcesso ? const Color(0xFF2E7D32) : AppColors.textSecondary),
     };
 
     return Row(
       children: [
         Icon(
-          alerta ? Icons.error_outline : Icons.workspace_premium,
-          color: alerta ? AppColors.primaryRed : AppColors.primaryRed,
+          s.isDowngradeAgendado ? Icons.schedule : (alerta ? Icons.error_outline : Icons.workspace_premium),
+          color: s.isDowngradeAgendado ? const Color(0xFFF57F17) : (alerta ? AppColors.primaryRed : AppColors.primaryRed),
         ),
         const SizedBox(width: 16),
         Expanded(
@@ -133,7 +134,7 @@ class CardAssinatura extends StatelessWidget {
                 _subtitulo(s, dias, naoRenovaSozinho),
                 style: TextStyle(
                   fontSize: 12,
-                  color: alerta ? AppColors.primaryRed : AppColors.textSecondary,
+                  color: s.isDowngradeAgendado ? const Color(0xFFE65100) : (alerta ? AppColors.primaryRed : AppColors.textSecondary),
                 ),
               ),
             ],
@@ -145,7 +146,13 @@ class CardAssinatura extends StatelessWidget {
   }
 
   String _subtitulo(StatusPagamento s, int? dias, bool naoRenovaSozinho) {
-    if (s.empresaStatus == 'SUSPENSA') {
+    if (s.isDowngradeAgendado) {
+      if (s.planoAgendadoChave == 'FREE') {
+        return 'Cancelamento agendado · acesso até ${_data(s.proximoVencimento)}';
+      }
+      return 'Mudança para ${s.planoAgendadoNome ?? s.planoAgendadoChave} em ${_data(s.proximoVencimento)}';
+    }
+    if (s.origem == 'EMPRESA' && s.empresaStatus == 'SUSPENSA') {
       return s.podeGerenciar 
           ? 'Empresa suspensa — renovar' 
           : 'A assinatura da empresa está suspensa. Fale com o administrador.';
@@ -153,6 +160,11 @@ class CardAssinatura extends StatelessWidget {
     if (s.cancelamentoEfetivo) {
       return 'Cancelada · acesso até ${_data(s.proximoVencimento)}';
     }
+
+    if (s.planoChave == 'FREE' && s.temAcesso) {
+      return 'Plano Gratuito';
+    }
+
     if (!s.temAcesso) {
       return s.status == StatusAssinatura.pendente
           ? 'Aguardando confirmação do pagamento'
