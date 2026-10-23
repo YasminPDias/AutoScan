@@ -10,5 +10,5 @@ class ApiConfig {
   }
 
   static String get wsUrl => baseUrl.replaceAll('/api', '');
-  static const String vapidKey = 'BJAn7uwVYhyHfSmU79psUKSqPWDhc3vFdpYSfarWBlaFl6YEOYmKxjSM158yPKGpdgClMWJSDULI8iB1YGT0k9s';
+  static const String vapidKey = 'BPMn5gGzF_fE0V-qV7o_7o3wD7yI2R193u1Jv2LqW519b57043z9cE5Uv5169K787w1i44-8w2nQW0xP8k09U8';
 }

@@ -958,7 +958,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text('E-mail de Suporte', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-                                    Text('suporte@autex.app.br', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
+                                    Text('suporte@autexcorp.com', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
                                   ],
                                 ),
                               ],

@@ -12,8 +12,8 @@ import 'package:autex/theme/app_colors.dart';
 /// Troca de cartão e de forma de pagamento sem cancelar a assinatura.
 ///
 ///   trocar cartão     → SetupIntent confirmado + /trocar-cartao, sem cobrança
-///   cartão → boleto   → agenda para o próximo ciclo, sem cobrança agora
-///   boleto → cartão   → SetupIntent confirmado + /trocar-metodo; a primeira
+///   cartão → boleto/pix → agenda para o próximo ciclo, sem cobrança agora
+///   boleto/pix → cartão → SetupIntent confirmado + /trocar-metodo; a primeira
 ///                       cobrança automática acontece no vencimento
 ///
 /// O backend é a fonte de verdade: depois de qualquer troca o app recarrega
@@ -29,12 +29,13 @@ class TrocaPagamentoFlow {
       s.status == StatusAssinatura.ativa &&
       s.temAcesso &&
       s.metodoPagamento == MetodoPagamento.cartao &&
-      !s.cancelamentoAgendado &&
-      !s.temTrocaPendente;
+      !s.cancelamentoEfetivo &&
+      s.planoAgendadoChave == null &&
+      !s.trocaMetodoAgendada;
 
   /// Ativa e em dia, ou boleto/pix ainda pendente (que pode virar cartão).
   static bool podeTrocarMetodo(StatusPagamento s) {
-    if (s.temTrocaPendente || s.cancelamentoEfetivo) return false;
+    if (s.planoAgendadoChave != null || s.cancelamentoEfetivo) return false;
     if (s.status == StatusAssinatura.ativa && s.temAcesso) {
       return s.metodoPagamento == MetodoPagamento.cartao ||
           s.metodoPagamento == MetodoPagamento.boleto ||
@@ -72,27 +73,35 @@ class TrocaPagamentoFlow {
           status: status, destino: MetodoPagamento.cartao, empresaId: empresaId),
       _Opcao.boleto => trocarMetodo(context,
           status: status, destino: MetodoPagamento.boleto, empresaId: empresaId),
+      _Opcao.pix => trocarMetodo(context,
+          status: status, destino: MetodoPagamento.pix, empresaId: empresaId),
     };
   }
 
   static Future<_Opcao?> _folhaOpcoes(BuildContext context, StatusPagamento s) {
     final atual = s.metodoPagamento;
+    final agendado = s.metodoPagamentoAgendado;
     final noCartao = atual == MetodoPagamento.cartao;
     final venc = _data(s.proximoVencimento);
 
-    // Motivo único para tudo bloqueado — repetir em cada linha poluiria.
-    final String? bloqueio = s.trocaMetodoAgendada
-        ? 'Troca para ${s.metodoPagamentoAgendado!.label.toLowerCase()} já '
-            'agendada para $venc.'
-        : s.planoAgendadoChave != null
-            ? 'Há uma troca de plano agendada. Aguarde ela valer para mudar '
-                'a forma de pagamento.'
-            : !s.temAcesso && s.status != StatusAssinatura.pendente
-                ? 'Sua assinatura venceu. Renove para mudar a forma de pagamento.'
-                : null;
+    // Bloqueio apenas se houver troca de plano agendada ou assinatura vencida
+    final String? bloqueio = s.planoAgendadoChave != null
+        ? 'Há uma troca de plano agendada. Aguarde ela valer para mudar a forma de pagamento.'
+        : !s.temAcesso && s.status != StatusAssinatura.pendente
+            ? 'Sua assinatura venceu. Renove para mudar a forma de pagamento.'
+            : null;
 
-    final podeCartao = noCartao ? podeTrocarCartao(s) : podeTrocarMetodo(s);
-    final podeBoleto = noCartao && podeTrocarMetodo(s);
+    final podeCartao = s.trocaMetodoAgendada && noCartao
+        ? (bloqueio == null)
+        : (noCartao ? podeTrocarCartao(s) : podeTrocarMetodo(s));
+
+    final podeBoleto = agendado != MetodoPagamento.boleto &&
+        (bloqueio == null) &&
+        (noCartao && podeTrocarMetodo(s));
+
+    final podePix = agendado != MetodoPagamento.pix &&
+        (bloqueio == null) &&
+        (noCartao && podeTrocarMetodo(s));
 
     return showModalBottomSheet<_Opcao>(
       context: context,
@@ -141,39 +150,76 @@ class TrocaPagamentoFlow {
                     ],
                   ),
                 ),
+              ] else if (s.trocaMetodoAgendada) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryRed.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.swap_horiz, size: 18, color: AppColors.primaryRed),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Troca para ${s.metodoPagamentoAgendado!.label} agendada para $venc. Você pode voltar ao cartão ou trocar para outra forma abaixo.',
+                          style: const TextStyle(
+                              fontSize: 13, color: AppColors.textPrimary),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
               const SizedBox(height: 12),
               _itemOpcao(
                 ctx,
                 icone: Icons.credit_card,
-                titulo: noCartao ? 'Trocar cartão' : 'Cartão de crédito',
-                subtitulo: noCartao
-                    ? '${s.cartao?.descricao ?? 'Cartão atual'} · sem cobrança agora'
-                    : 'Renovação automática, sem precisar lembrar',
+                titulo: (noCartao && s.trocaMetodoAgendada)
+                    ? 'Manter cartão de crédito'
+                    : (noCartao ? 'Trocar cartão' : 'Cartão de crédito'),
+                subtitulo: (noCartao && s.trocaMetodoAgendada)
+                    ? 'Desfaz a troca agendada e mantém a renovação no cartão'
+                    : (noCartao
+                        ? '${s.cartao?.descricao ?? 'Cartão atual'} · sem cobrança agora'
+                        : 'Renovação automática, sem precisar lembrar'),
                 habilitado: podeCartao,
-                opcao: noCartao ? _Opcao.trocarCartao : _Opcao.cartao,
+                opcao: (noCartao && !s.trocaMetodoAgendada)
+                    ? _Opcao.trocarCartao
+                    : _Opcao.cartao,
               ),
               _itemOpcao(
                 ctx,
                 icone: Icons.receipt_long,
                 titulo: 'Boleto',
-                subtitulo: atual == MetodoPagamento.boleto
-                    ? 'Forma de pagamento atual'
-                    : 'Vale a partir de $venc · pago a cada renovação',
+                subtitulo: agendado == MetodoPagamento.boleto
+                    ? 'Troca agendada para $venc'
+                    : (atual == MetodoPagamento.boleto && !s.trocaMetodoAgendada)
+                        ? 'Forma de pagamento atual'
+                        : (s.trocaMetodoAgendada
+                            ? 'Alterar agendamento para boleto a partir de $venc'
+                            : 'Vale a partir de $venc · pago a cada renovação'),
                 habilitado: podeBoleto,
-                atual: atual == MetodoPagamento.boleto,
+                atual: atual == MetodoPagamento.boleto && !s.trocaMetodoAgendada,
                 opcao: _Opcao.boleto,
               ),
               _itemOpcao(
                 ctx,
                 icone: Icons.qr_code,
                 titulo: 'Pix',
-                subtitulo: atual == MetodoPagamento.pix
-                    ? 'Forma de pagamento atual'
-                    : 'Disponível na renovação avulsa',
-                habilitado: false,
-                atual: atual == MetodoPagamento.pix,
-                opcao: null,
+                subtitulo: agendado == MetodoPagamento.pix
+                    ? 'Troca agendada para $venc'
+                    : (atual == MetodoPagamento.pix && !s.trocaMetodoAgendada)
+                        ? 'Forma de pagamento atual'
+                        : (s.trocaMetodoAgendada
+                            ? 'Alterar agendamento para PIX a partir de $venc'
+                            : 'Vale a partir de $venc · pago a cada renovação'),
+                habilitado: podePix,
+                atual: atual == MetodoPagamento.pix && !s.trocaMetodoAgendada,
+                opcao: _Opcao.pix,
               ),
             ],
           ),
@@ -294,11 +340,6 @@ class TrocaPagamentoFlow {
     required MetodoPagamento destino,
     String? empresaId,
   }) async {
-    if (destino == MetodoPagamento.pix) {
-      _erro(context, 'Pix ainda não está disponível para assinaturas');
-      return false;
-    }
-
     final confirmou = await _confirmarTroca(context, status: status, destino: destino);
     if (confirmou != true || !context.mounted) return false;
 
@@ -306,13 +347,16 @@ class TrocaPagamentoFlow {
     if (!context.mounted || token == null) return false;
 
     String? setupIntentId;
-    if (destino == MetodoPagamento.cartao) {
+    final precisaSetupIntent = destino == MetodoPagamento.cartao &&
+        status.metodoPagamento != MetodoPagamento.cartao;
+
+    if (precisaSetupIntent) {
       setupIntentId = await _coletarCartao(
         context,
         empresaId: empresaId,
         titulo: 'Cartão para as renovações',
         rodape: _pendenteParaCartao(status)
-            ? 'O boleto em aberto será cancelado e a cobrança passa para '
+            ? 'A cobrança em aberto será cancelada e a assinatura passa para '
                 'este cartão.'
             : 'Nenhuma cobrança agora. A primeira cobrança automática '
                 'acontece em ${_data(status.proximoVencimento)}.',
@@ -355,21 +399,29 @@ class TrocaPagamentoFlow {
     await AssinaturaStore.instancia.recarregar(empresaId: empresaId);
     if (!context.mounted) return true;
 
+    final desfezTroca = status.trocaMetodoAgendada && destino == status.metodoPagamento;
     _sucesso(
       context,
-      destino == MetodoPagamento.boleto
-          ? 'Troca agendada. A partir de ${_data(status.proximoVencimento)} '
-              'a renovação será por boleto.'
-          : _pendenteParaCartao(status)
-              ? 'Pronto! A cobrança passou para o cartão.'
-              : 'Pronto! A partir de ${_data(status.proximoVencimento)} a '
-                  'renovação será automática no cartão.',
+      desfezTroca
+          ? 'Troca cancelada. Sua assinatura continuará sendo renovada no cartão.'
+          : destino == MetodoPagamento.boleto
+              ? 'Troca agendada. A partir de ${_data(status.proximoVencimento)} '
+                  'a renovação será por boleto.'
+              : destino == MetodoPagamento.pix
+                  ? 'Troca agendada. A partir de ${_data(status.proximoVencimento)} '
+                      'a renovação será por PIX.'
+                  : _pendenteParaCartao(status)
+                      ? 'Pronto! A cobrança passou para o cartão.'
+                      : 'Pronto! A partir de ${_data(status.proximoVencimento)} a '
+                          'renovação será automática no cartão.',
     );
     return true;
   }
 
   static bool _pendenteParaCartao(StatusPagamento s) =>
-      s.status == StatusAssinatura.pendente && s.metodoPagamento == MetodoPagamento.boleto;
+      s.status == StatusAssinatura.pendente &&
+      (s.metodoPagamento == MetodoPagamento.boleto ||
+          s.metodoPagamento == MetodoPagamento.pix);
 
   // ─────────────────────────── Erros do backend ───────────────────────────
 
@@ -402,27 +454,39 @@ class TrocaPagamentoFlow {
     required MetodoPagamento destino,
   }) {
     final venc = _data(status.proximoVencimento);
-    final texto = switch (destino) {
-      // Deixa explícito que o período pago não se perde e que, dali em
-      // diante, ninguém cobra sozinho — sem isto o cliente perde o acesso
-      // achando que a renovação continuava automática.
-      MetodoPagamento.boleto =>
-        'Seu período atual já está pago e continua até $venc. '
-            'A partir daí a cobrança automática no cartão é encerrada e a '
-            'renovação passa a ser por boleto, que precisa ser pago até o '
-            'vencimento para manter o acesso.',
-      _ when _pendenteParaCartao(status) =>
-        'O boleto em aberto será cancelado e a cobrança passa a ser feita '
-            'no cartão, com renovação automática.',
-      _ => 'Seu período atual continua até $venc. Nenhuma cobrança é feita '
+    final desfazendo = status.trocaMetodoAgendada && destino == status.metodoPagamento;
+
+    final String texto;
+    if (desfazendo) {
+      texto = 'Deseja cancelar a troca agendada e manter a renovação automática no seu cartão de crédito atual?';
+    } else if (status.trocaMetodoAgendada) {
+      texto = 'Deseja alterar o agendamento futuro para ${destino.label}? A partir de $venc a renovação passará a ser por ${destino.label}.';
+    } else if (destino == MetodoPagamento.boleto) {
+      texto = 'Seu período atual já está pago e continua até $venc. '
+          'A partir daí a cobrança automática no cartão é encerrada e a '
+          'renovação passa a ser por boleto, que precisa ser pago até o '
+          'vencimento para manter o acesso.';
+    } else if (destino == MetodoPagamento.pix) {
+      texto = 'Seu período atual já está pago e continua até $venc. '
+          'A partir daí a cobrança automática no cartão é encerrada e a '
+          'renovação passa a ser via PIX, que precisará ser pago até o '
+          'vencimento para manter o acesso.';
+    } else if (_pendenteParaCartao(status)) {
+      texto = 'A cobrança em aberto (${status.metodoPagamento?.label ?? 'pendente'}) '
+          'será cancelada e a cobrança passa a ser feita no cartão, com '
+          'renovação automática.';
+    } else {
+      texto = 'Seu período atual continua até $venc. Nenhuma cobrança é feita '
           'agora: a partir dessa data a renovação passa a ser automática '
-          'no cartão.',
-    };
+          'no cartão.';
+    }
 
     return showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Mudar para ${destino.label.toLowerCase()}?'),
+        title: Text(desfazendo
+            ? 'Manter ${destino.label.toLowerCase()}?'
+            : 'Mudar para ${destino.label.toLowerCase()}?'),
         content: Text(texto, style: const TextStyle(height: 1.4)),
         actions: [
           TextButton(
@@ -432,9 +496,13 @@ class TrocaPagamentoFlow {
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
             child: Text(
-              destino == MetodoPagamento.cartao ? 'Continuar' : 'Confirmar troca',
+              desfazendo
+                  ? 'Manter cartão'
+                  : destino == MetodoPagamento.cartao ? 'Continuar' : 'Confirmar troca',
               style: const TextStyle(
-                  color: AppColors.primaryRed, fontWeight: FontWeight.w600),
+                color: AppColors.primaryRed,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],
@@ -708,4 +776,4 @@ class TrocaPagamentoFlow {
 }
 
 /// Escolhas da folha "Forma de pagamento".
-enum _Opcao { trocarCartao, cartao, boleto }
+enum _Opcao { trocarCartao, cartao, boleto, pix }

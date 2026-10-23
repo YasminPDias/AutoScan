@@ -305,11 +305,10 @@ class PagamentoService {
     }
   }
 
-  /// Migra entre CARTAO e BOLETO sem cancelar a assinatura.
+  /// Migra entre CARTAO, BOLETO e PIX sem cancelar a assinatura.
   ///
-  /// Cartão → boleto vale no próximo ciclo (`metodoPagamentoAgendado`).
-  /// Boleto → cartão exige `setupIntentId` confirmado. PIX é recusado pelo
-  /// backend (METODO_NAO_SUPORTADO).
+  /// Cartão → boleto/pix vale no próximo ciclo (`metodoPagamentoAgendado`).
+  /// Boleto/pix → cartão exige `setupIntentId` confirmado.
   static Future<Map<String, dynamic>> trocarMetodo({
     required String token,
     required String metodoPagamento,

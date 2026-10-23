@@ -149,13 +149,50 @@ class _ChatScreenState extends State<ChatScreen> {
       porId[m.id] = m;
     }
 
-    for (final m in novas) {
-      final pendente = _acharPendenteCorrespondente(m);
+    for (final nova in novas) {
+      if (nova.id.isEmpty) continue;
+
+      // 1. Mensagem já existente na lista (por ID)
+      final existente = porId[nova.id];
+
+      // 2. Ou mensagem pendente correspondente (otimista)
+      final pendente = existente == null ? _acharPendenteCorrespondente(nova) : null;
       if (pendente != null) {
         porId.remove(pendente.id);
         _midiasPendentes.remove(pendente.id);
       }
-      porId[m.id] = m;
+
+      final base = existente ?? pendente;
+
+      if (base != null) {
+        // Regra CRÍTICA: Não sobrescreva um `readAt` preenchido com `null` ao reconciliar mensagens.
+        // Se a nova mensagem trouxe readAt (ex: destinatário já estava no chat), usa o novo;
+        // se vier null, preserva o readAt que já tínhamos.
+        final DateTime? readAtFinal = nova.readAt ?? base.readAt;
+
+        // Preserva usuario caso a nova mensagem venha sem usuario (ex: payload compacto do WS)
+        final MensagemUsuario? usuarioFinal = nova.usuario ?? base.usuario ?? (
+          _isMinhaMensagem(base) && _myUserId != null
+              ? MensagemUsuario(id: _myUserId!, nome: _myUserName ?? 'Você', fotoPerfil: _myProfilePhoto)
+              : null
+        );
+
+        porId[nova.id] = MensagemModel(
+          id: nova.id,
+          tipo: nova.tipo.isNotEmpty ? nova.tipo : base.tipo,
+          conteudo: nova.conteudo.isNotEmpty ? nova.conteudo : base.conteudo,
+          createdAt: base.createdAt,
+          midiaUrl: nova.midiaUrl ?? base.midiaUrl,
+          midiaRef: nova.midiaRef ?? base.midiaRef,
+          usuario: usuarioFinal,
+          readAt: readAtFinal,
+          clientMessageId: nova.clientMessageId ?? base.clientMessageId,
+          isPending: false,
+          falhou: false,
+        );
+      } else {
+        porId[nova.id] = nova;
+      }
     }
 
     _mensagens = porId.values.toList()
@@ -316,8 +353,8 @@ class _ChatScreenState extends State<ChatScreen> {
       setState(() => _atendentesOnlineCount = atResult['total'] as int? ?? 0);
     }
 
-    await _carregarMensagens(pagina: 1);
-
+    // Entra na sala da conversa assim que a tela for aberta e o acesso validado,
+    // registrando a presença imediatamente no Socket.IO (/chatws)
     _realtimeService.start(
       token: _token!,
       conversaId: conversaId,
@@ -342,7 +379,8 @@ class _ChatScreenState extends State<ChatScreen> {
         setState(() => _fundir(rawList.map(MensagemModel.fromJson)));
       },
       onWsMessage: (json) {
-        if (json['conteudo'] == null && json['content'] == null) return;
+        final id = json['id']?.toString();
+        if (id == null || id.isEmpty) return;
         try {
           final msg = MensagemModel.fromJson(json);
           if (!mounted) return;
@@ -352,19 +390,20 @@ class _ChatScreenState extends State<ChatScreen> {
         }
       },
       onMensagensLidas: (leitorId) {
-        if (leitorId == _myUserId || !mounted) return;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          setState(() {
-            _mensagens = _mensagens
-                .map((m) => _isMinhaMensagem(m) && m.readAt == null
-                    ? m.copyWith(readAt: DateTime.now())
-                    : m)
-                .toList();
-          });
+        // Se quem leu foi o próprio usuário local, ignora
+        if (leitorId != null && leitorId == _myUserId) return;
+        if (!mounted) return;
+        setState(() {
+          _mensagens = _mensagens
+              .map((m) => _isMinhaMensagem(m) && m.readAt == null
+                  ? m.copyWith(readAt: DateTime.now())
+                  : m)
+              .toList();
         });
       },
     );
+
+    await _carregarMensagens(pagina: 1);
   }
 
   Future<String?> _encontrarOuCriarConversa({
@@ -546,6 +585,13 @@ class _ChatScreenState extends State<ChatScreen> {
           tipo: 'TEXTO',
           conteudo: texto,
           createdAt: DateTime.now(),
+          usuario: _myUserId != null
+              ? MensagemUsuario(
+                  id: _myUserId!,
+                  nome: _myUserName ?? 'Você',
+                  fotoPerfil: _myProfilePhoto,
+                )
+              : null,
           isPending: true,
         ),
       );
@@ -847,6 +893,13 @@ class _ChatScreenState extends State<ChatScreen> {
           tipo: tipo,
           conteudo: '',
           createdAt: DateTime.now(),
+          usuario: _myUserId != null
+              ? MensagemUsuario(
+                  id: _myUserId!,
+                  nome: _myUserName ?? 'Você',
+                  fotoPerfil: _myProfilePhoto,
+                )
+              : null,
           isPending: true,
         ),
       );

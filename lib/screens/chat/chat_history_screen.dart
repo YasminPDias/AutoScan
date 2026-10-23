@@ -20,6 +20,7 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
   // aba "Meus atendimentos"
   bool _isLoading = true;
   String? _errorMessage;
+  String? _myUserId;
   // Todas as conversas já filtradas (tipo da fila + abertas). A paginação é
   // feita localmente sobre esta lista: o backend pagina sem filtrar por tipo
   // nem status, então paginar lá gerava páginas com 1 item ou vazias.
@@ -78,30 +79,78 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
     super.dispose();
   }
 
+  bool _temMensagemNaoLida(ConversaModel conv) {
+    if (ChatReadTracker.foiLidaNaSessao(conv.id)) return false;
+
+    final ultima = conv.ultimaMensagem;
+    if (ultima == null) return false;
+
+    // Se a última mensagem tem readAt preenchido, ela já foi visualizada!
+    // Não pode de forma alguma exibir "Nova mensagem" nem a bolinha vermelha.
+    if (ultima.readAt != null) return false;
+
+    // Se a última mensagem foi enviada pelo próprio usuário logado,
+    // não é uma mensagem não lida para ele.
+    if (_myUserId != null && _myUserId!.isNotEmpty && ultima.remetenteId == _myUserId) {
+      return false;
+    }
+
+    return true;
+  }
+
   void _aoAtualizarConversa(Map<String, dynamic> data) {
     if (!mounted) return;
     final conversaId = data['conversaId']?.toString();
     final tipo = data['tipo']?.toString();
     if (conversaId == null) return;
     if (tipo != null) ChatReadTracker.registrarTipo(conversaId, tipo);
+
+    final remetenteId = data['remetenteId']?.toString() ??
+        data['usuarioId']?.toString() ??
+        data['userId']?.toString();
+    final readAtRaw = data['readAt'];
+    final readAt = (readAtRaw != null &&
+            readAtRaw.toString().trim().isNotEmpty &&
+            readAtRaw.toString() != 'null')
+        ? DateFormatter.parseApiDate(readAtRaw)
+        : null;
+
     setState(() {
       _todasConversas = _todasConversas.map((conv) {
         if (conv.id != conversaId) return conv;
         final preview = data['preview']?.toString() ?? '';
         final createdAt = DateFormatter.parseApiDate(data['createdAt']);
         final ultimaMensagem = preview.isNotEmpty
-            ? UltimaMensagem(id: '', conteudo: preview, tipo: 'TEXTO', createdAt: createdAt)
+            ? UltimaMensagem(
+                id: data['mensagemId']?.toString() ?? data['id']?.toString() ?? '',
+                conteudo: preview,
+                tipo: data['tipoMensagem']?.toString() ?? data['tipo']?.toString() ?? 'TEXTO',
+                createdAt: createdAt,
+                readAt: readAt,
+                remetenteId: remetenteId,
+                remetenteNome: data['remetenteNome']?.toString(),
+              )
             : conv.ultimaMensagem;
         return ConversaModel(
-          id: conv.id, aiDiagnosticoId: conv.aiDiagnosticoId,
-          status: conv.status, clienteNome: conv.clienteNome,
-          clienteId: conv.clienteId, atendenteNome: conv.atendenteNome,
-          atendenteId: conv.atendenteId, createdAt: conv.createdAt,
+          id: conv.id,
+          aiDiagnosticoId: conv.aiDiagnosticoId,
+          status: conv.status,
+          clienteNome: conv.clienteNome,
+          clienteId: conv.clienteId,
+          atendenteNome: conv.atendenteNome,
+          atendenteId: conv.atendenteId,
+          createdAt: conv.createdAt,
           ultimaMensagem: ultimaMensagem,
           tipo: conv.tipo,
         );
       }).toList();
-      ChatReadTracker.incrementar(conversaId);
+
+      final isMeuEnvio = _myUserId != null && _myUserId!.isNotEmpty && remetenteId == _myUserId;
+      if (readAt == null && !isMeuEnvio) {
+        ChatReadTracker.incrementar(conversaId);
+      } else {
+        ChatReadTracker.markRead(conversaId);
+      }
     });
   }
 
@@ -114,6 +163,7 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
         if (mounted) setState(() { _isLoading = false; _errorMessage = 'Sessão expirada.'; });
         return;
       }
+      _myUserId = await AuthStorage.getUserId();
 
       // Busca todas as páginas do backend para poder filtrar e paginar
       // corretamente no cliente.
@@ -154,6 +204,15 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
 
       final activeIds = lista.map((c) => c.id).toSet();
       ChatReadTracker.manterApenasPorTipo(activeIds, _tipoFila);
+
+      // Reconcilia o status de leitura de cada conversa com base no readAt real da última mensagem
+      for (final conv in lista) {
+        if (_temMensagemNaoLida(conv)) {
+          ChatReadTracker.setUnread(conv.id);
+        } else {
+          ChatReadTracker.markRead(conv.id);
+        }
+      }
 
       if (!mounted) return;
       setState(() {
@@ -391,7 +450,7 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
   }
 
   Widget _buildHeader() {
-    final totalNaoLidas = _todasConversas.where((c) => ChatReadTracker.hasUnread(c.id)).length;
+    final totalNaoLidas = _todasConversas.where(_temMensagemNaoLida).length;
     return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
       Icon(
         _tipoFila == 'ESQUEMA_ELETRICO'
@@ -479,7 +538,7 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
   }
 
   Widget _buildItemConversa(ConversaModel conv, int numero) {
-    final temNaoLida = ChatReadTracker.hasUnread(conv.id);
+    final temNaoLida = _temMensagemNaoLida(conv);
     final ultima = conv.ultimaMensagem;
     final nomeCliente = conv.clienteNome;
     final accentColors = [AppColors.primaryRed, const Color(0xFF1976D2), const Color(0xFF388E3C), const Color(0xFFF57C00), const Color(0xFF7B1FA2)];

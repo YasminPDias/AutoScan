@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'chat_service.dart';
 import 'esquema_service.dart';
+import 'auth_storage.dart';
+import '../models/conversa_model.dart';
 
 /// Rastreador de mensagens não lidas por conversa.
 ///
@@ -23,6 +25,8 @@ class ChatReadTracker {
   // Conversas que foram lidas pelo usuário na sessão atual para evitar
   // que estados desatualizados do backend as marquem como não lidas de novo
   static final Set<String> _lidasNaSessao = {};
+
+  static bool foiLidaNaSessao(String conversaId) => _lidasNaSessao.contains(conversaId);
 
   // ID da conversa que o usuário está visualizando no momento.
   // Impede que eventos em tempo real marquem a conversa ativa como não lida.
@@ -124,6 +128,25 @@ class ChatReadTracker {
             .toList();
         popularDoBackend(list);
       }
+
+      // Reconcilia com as mensagens reais: se a última mensagem tem readAt ou foi enviada pelo próprio usuário, não é não lida
+      final myUserId = await AuthStorage.getUserId();
+      if (convsRes['success'] == true && convsRes['data'] is List) {
+        for (final c in (convsRes['data'] as List)) {
+          final id = c is ConversaModel ? c.id : (c is Map ? c['id']?.toString() : null);
+          if (id == null) continue;
+          final ultima = c is ConversaModel
+              ? c.ultimaMensagem
+              : (c is Map && c['ultimaMensagem'] is Map
+                  ? UltimaMensagem.fromJson(c['ultimaMensagem'] as Map<String, dynamic>)
+                  : null);
+          if (ultima != null) {
+            if (ultima.readAt != null || (myUserId != null && myUserId.isNotEmpty && ultima.remetenteId == myUserId)) {
+              markRead(id);
+            }
+          }
+        }
+      }
     } catch (_) {}
   }
 
@@ -171,6 +194,14 @@ class ChatReadTracker {
     // Nova mensagem recebida anula a leitura da sessão para esta conversa
     _lidasNaSessao.remove(conversaId);
     _naoLidas[conversaId] = (_naoLidas[conversaId] ?? 0) + 1;
+    _notificar();
+  }
+
+  /// Define explicitamente se uma conversa tem mensagens não lidas.
+  static void setUnread(String conversaId, {int count = 1}) {
+    if (_conversaAbertaId == conversaId) return;
+    _lidasNaSessao.remove(conversaId);
+    _naoLidas[conversaId] = count > 0 ? count : 1;
     _notificar();
   }
 

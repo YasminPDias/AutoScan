@@ -327,7 +327,7 @@ class _PlansScreenState extends State<PlansScreen> {
     final s = store.atual;
     if (s == null) return;
 
-    final ehCancelamento = s.cancelamentoAgendado || s.planoAgendadoChave == 'FREE';
+    final ehCancelamento = s.cancelamentoEfetivo || s.planoAgendadoChave == 'FREE';
     final confirmou = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -476,9 +476,9 @@ class _PlansScreenState extends State<PlansScreen> {
 
   Widget _buildBannerAgendado() {
     final s = AssinaturaStore.instancia.atual;
-    if (s == null || (s.planoAgendadoChave == null && !s.cancelamentoAgendado)) return const SizedBox.shrink();
+    if (s == null || (s.planoAgendadoChave == null && !s.cancelamentoEfetivo)) return const SizedBox.shrink();
 
-    final ehFree = s.planoAgendadoChave == 'FREE' || s.cancelamentoAgendado;
+    final ehFree = s.planoAgendadoChave == 'FREE' || s.cancelamentoEfetivo;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 24),

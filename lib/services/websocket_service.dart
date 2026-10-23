@@ -37,7 +37,7 @@ class ChatRealtimeService {
   Function(dynamic)? _disconnectListener;
 
   void Function(Map<String, dynamic>)? _onWsMessageCallback;
-  void Function(String leitorId)? _onMensagensLidasCallback;
+  void Function(String? leitorId)? _onMensagensLidasCallback;
 
   bool get isWsConnected => _wsConnected;
   bool get isAtivo => _ativo;
@@ -48,7 +48,7 @@ class ChatRealtimeService {
     required Future<List<Map<String, dynamic>>> Function() onFetch,
     required void Function(List<Map<String, dynamic>>) onUpdate,
     void Function(Map<String, dynamic>)? onWsMessage,
-    void Function(String leitorId)? onMensagensLidas,
+    void Function(String? leitorId)? onMensagensLidas,
   }) async {
     // Entrar num chat sem ter saído do anterior duplicaria listeners e timers.
     if (_ativo) stop();
@@ -67,7 +67,7 @@ class ChatRealtimeService {
       return;
     }
 
-    socket.emit('entrarChat', conversaId);
+    socket.emit('entrarChat', {'conversaId': conversaId});
     _wsConnected = socket.connected;
 
     if (_wsConnected) {
@@ -94,7 +94,7 @@ class ChatRealtimeService {
       _pollingTimer?.cancel();
       loggerService.i('WebSocket conectado (conversa $conversaId)');
       // socket.io não lembra salas entre reconexões
-      socketService.socket?.emit('entrarChat', conversaId);
+      socketService.socket?.emit('entrarChat', {'conversaId': conversaId});
     };
     socket.on('connect', _connectListener!);
 
@@ -112,7 +112,7 @@ class ChatRealtimeService {
     final mensagem = Map<String, dynamic>.from(data);
 
     final conversaDaMensagem =
-        mensagem['conversaId'] ?? mensagem['conversa']?['id'];
+        mensagem['conversaId']?.toString() ?? mensagem['conversa']?['id']?.toString();
     if (conversaDaMensagem != null && conversaDaMensagem != _conversaId) {
       return;
     }
@@ -123,10 +123,13 @@ class ChatRealtimeService {
   void _handleMensagensLidas(dynamic data) {
     if (!_ativo || data is! Map) return;
     final payload = Map<String, dynamic>.from(data);
-    if (payload['conversaId'] != _conversaId) return;
+    final conversaDaMensagem = payload['conversaId']?.toString();
+    if (conversaDaMensagem != null && conversaDaMensagem != _conversaId) {
+      return;
+    }
 
-    final leitorId = payload['leitorId'] as String?;
-    if (leitorId != null) _onMensagensLidasCallback?.call(leitorId);
+    final leitorId = payload['leitorId']?.toString();
+    _onMensagensLidasCallback?.call(leitorId);
   }
 
   void _startPolling(
@@ -163,7 +166,7 @@ class ChatRealtimeService {
     final socket = socketService.socket;
     if (socket != null) {
       if (_conversaId != null) {
-        socket.emit('sairChat', _conversaId);
+        socket.emit('sairChat', {'conversaId': _conversaId});
       }
 
       // Sempre com a referência: `socket.off('connect')` sem ela removeria

@@ -22,18 +22,23 @@ class UltimaMensagem {
   });
 
   factory UltimaMensagem.fromJson(Map<String, dynamic> json) {
-   
     return UltimaMensagem(
       id: json['id']?.toString() ?? '',
       conteudo: json['conteudo']?.toString() ?? '',
       tipo: json['tipo']?.toString() ?? 'TEXTO',
       midiaUrl: json['midiaUrl']?.toString(),
       createdAt: DateFormatter.parseApiDate(json['createdAt']),
-      readAt: json['readAt'] != null
+      readAt: (json['readAt'] != null &&
+              json['readAt'].toString().trim().isNotEmpty &&
+              json['readAt'].toString() != 'null')
           ? DateFormatter.parseApiDate(json['readAt'])
           : null,
-      remetenteNome: json['remetenteNome']?.toString(),
-      remetenteId: json['remetenteId']?.toString(),
+      remetenteNome: json['remetenteNome']?.toString() ??
+          json['usuarioNome']?.toString() ??
+          json['userName']?.toString(),
+      remetenteId: json['remetenteId']?.toString() ??
+          json['usuarioId']?.toString() ??
+          json['userId']?.toString(),
     );
   }
 

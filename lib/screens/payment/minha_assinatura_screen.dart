@@ -308,7 +308,7 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
     final s = _status;
     if (s == null) return;
 
-    final ehCancelamento = s.cancelamentoAgendado || s.planoAgendadoChave == 'FREE';
+    final ehCancelamento = s.cancelamentoEfetivo || s.planoAgendadoChave == 'FREE';
     final confirmou = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -588,7 +588,7 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
                   ? 'Cancelamento agendado. Seu acesso continua até ${_data(s.proximoVencimento)}. A partir dessa data, sua conta passará para o plano Free.'
                   : 'Sua mudança para o plano ${s.planoAgendadoNome ?? s.planoAgendadoChave} está agendada para ${_data(s.proximoVencimento)}.',
             ),
-          ] else if (s.cancelamentoAgendado) ...[
+          ] else if (s.cancelamentoEfetivo) ...[
             const SizedBox(height: 16),
             _aviso(
               Icons.info_outline,
@@ -821,17 +821,22 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
       );
     }
 
-    final podeRenovar = _naoRenovaSozinho && s.status != StatusAssinatura.pendente && s.planoChave != 'FREE';
-    final podeCancelar = s.temAcesso && s.planoChave != 'FREE' && !s.cancelamentoAgendado && !s.isDowngradeAgendado;
+    final diasParaVencer = s.proximoVencimento?.difference(DateTime.now()).inDays;
+    final janelaRenovacao = !s.temAcesso || (diasParaVencer != null && diasParaVencer <= 7);
+    final podeRenovar = _naoRenovaSozinho &&
+        janelaRenovacao &&
+        s.status != StatusAssinatura.pendente &&
+        s.planoChave != 'FREE';
+    final podeCancelar = s.temAcesso && s.planoChave != 'FREE' && !s.cancelamentoEfetivo && !s.isDowngradeAgendado;
     final podeGerenciarPagamento = TrocaPagamentoFlow.podeGerenciar(s) && s.planoChave != 'FREE';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (s.isDowngradeAgendado || s.cancelamentoAgendado) ...[
+        if (s.isDowngradeAgendado || s.cancelamentoEfetivo) ...[
           _botaoSecundario(
             icone: Icons.cancel_schedule_send_outlined,
-            texto: s.cancelamentoAgendado || s.planoAgendadoChave == 'FREE'
+            texto: s.cancelamentoEfetivo || s.planoAgendadoChave == 'FREE'
                 ? 'Cancelar cancelamento (manter plano)'
                 : 'Cancelar mudança de plano',
             onPressed: _cancelarTrocaAgendada,

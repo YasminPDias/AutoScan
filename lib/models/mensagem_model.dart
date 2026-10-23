@@ -81,12 +81,21 @@ class MensagemModel {
       tipo: json['tipo']?.toString() ?? 'TEXTO',
       midiaUrl: json['midiaUrl']?.toString(),
       midiaRef: json['midiaRef']?.toString(),
-      conteudo: json['conteudo']?.toString() ?? '',
-      createdAt: DateFormatter.parseApiDate(json['createdAt']),
+      conteudo: json['conteudo']?.toString() ?? json['content']?.toString() ?? '',
+      createdAt: json['createdAt'] != null
+          ? DateFormatter.parseApiDate(json['createdAt'])
+          : DateTime.now(),
       usuario: json['usuario'] != null
           ? MensagemUsuario.fromJson(json['usuario'] as Map<String, dynamic>)
-          : null,
-      readAt: json['readAt'] != null
+          : (json['usuarioId'] != null || json['userId'] != null || json['remetenteId'] != null)
+              ? MensagemUsuario(
+                  id: (json['usuarioId'] ?? json['userId'] ?? json['remetenteId']).toString(),
+                  nome: json['usuarioNome']?.toString() ?? json['userName']?.toString() ?? 'Usuário',
+                )
+              : null,
+      readAt: (json['readAt'] != null &&
+              json['readAt'].toString().trim().isNotEmpty &&
+              json['readAt'].toString() != 'null')
           ? DateFormatter.parseApiDate(json['readAt'])
           : null,
       clientMessageId: json['clientMessageId']?.toString(),
