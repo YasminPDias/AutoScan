@@ -28,6 +28,8 @@ class ChatScreen extends StatefulWidget {
 }
 
 class _ChatScreenState extends State<ChatScreen> {
+  static const int _maxUploadSize = 10 * 1024 * 1024;
+
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final ChatRealtimeService _realtimeService = ChatRealtimeService();
@@ -431,9 +433,9 @@ class _ChatScreenState extends State<ChatScreen> {
     );
     if (result == null || result.files.single.bytes == null) return;
     final file = result.files.single;
-    if (file.size > 5 * 1024 * 1024) {
+    if (file.size > _maxUploadSize) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Imagem muito grande. Máximo: 5MB.'), behavior: SnackBarBehavior.floating));
+        const SnackBar(content: Text('Imagem muito grande. Máximo: 10MB.'), behavior: SnackBarBehavior.floating));
       return;
     }
     final tempId = 'pending_img_${DateTime.now().millisecondsSinceEpoch}';
@@ -500,6 +502,11 @@ class _ChatScreenState extends State<ChatScreen> {
     else {
       try { final file = File(path!); bytes = await file.readAsBytes(); await file.delete(); }
       catch (e) { loggerService.e('Erro ao ler áudio: $e'); return; }
+    }
+    if (bytes.length > _maxUploadSize) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Áudio muito grande. Máximo: 10MB.'), behavior: SnackBarBehavior.floating));
+      return;
     }
     final fileName = kIsWeb ? 'audio_${DateTime.now().millisecondsSinceEpoch}.webm' : 'audio_${DateTime.now().millisecondsSinceEpoch}.m4a';
     final tempId = 'pending_audio_${DateTime.now().millisecondsSinceEpoch}';
