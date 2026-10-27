@@ -26,6 +26,7 @@ class _AppSidebarState extends State<AppSidebar> {
   String _userEmail = '';
   String _userRole = '';
   bool _isEmpresaAdmin = false;
+  bool _temContextoEmpresarial = false;
   Uint8List? _profilePhotoBytes;
   String? _profilePhotoUrl;
   bool _photoLoadFailed = false;
@@ -35,10 +36,7 @@ class _AppSidebarState extends State<AppSidebar> {
     return role == 'ADMIN' || role == 'ASSISTENTE';
   }
 
-  bool get _isEmpresa {
-    final role = _userRole.trim().toUpperCase();
-    return role == 'ADMIN_EMPRESA' || role == 'FUNCIONARIO_EMPRESA' || role == 'EMPRESA_ADMIN';
-  }
+  bool get _isEmpresa => _temContextoEmpresarial;
 
   bool get _deveExibirAtendimentos {
     final role = _userRole.trim().toUpperCase();
@@ -171,6 +169,7 @@ class _AppSidebarState extends State<AppSidebar> {
     final photo = await AuthStorage.getUserProfilePhoto();
     final role = await AuthStorage.getUserRole();
     final isEmpAdmin = await AuthStorage.isEmpresaAdmin();
+    final temContextoEmp = await AuthStorage.temContextoEmpresarialAtivo();
 
     Uint8List? photoBytes;
     String? photoUrl;
@@ -187,6 +186,7 @@ class _AppSidebarState extends State<AppSidebar> {
         _userEmail = email ?? '';
         _userRole = role ?? '';
         _isEmpresaAdmin = isEmpAdmin;
+        _temContextoEmpresarial = temContextoEmp;
         _profilePhotoBytes = photoBytes;
         _profilePhotoUrl = photoUrl;
         _photoLoadFailed = false;
@@ -299,7 +299,7 @@ class _AppSidebarState extends State<AppSidebar> {
                       );
                     },
                   ),
-                  if (_isEmpresaAdmin || _userRole.trim().toUpperCase() == 'ADMIN_EMPRESA')
+                  if (_isEmpresaAdmin)
                   _buildNavItem(
                     context,
                     icon: Icons.business_outlined,

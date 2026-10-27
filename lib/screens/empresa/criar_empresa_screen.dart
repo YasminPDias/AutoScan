@@ -235,7 +235,16 @@ class _CriarEmpresaScreenState extends State<CriarEmpresaScreen> {
 
       if (result['success'] != true) {
         if (result['codigo'] == 'EMPRESA_JA_ATIVA') {
-          await AuthStorage.atualizarUsuarioDoServidor();
+          final sincronizado = await AuthStorage.atualizarUsuarioDoServidor();
+          if (!sincronizado) {
+            _mostrarErro('Sua empresa já está ativa, mas não foi possível sincronizar seus dados. Tente novamente.');
+            return;
+          }
+          final contextoAtivo = await AuthStorage.temContextoEmpresarialAtivo();
+          if (!contextoAtivo) {
+            _mostrarErro('Não foi possível confirmar o contexto da empresa ativa. Tente novamente.');
+            return;
+          }
           await AssinaturaStore.instancia.recarregar();
           if (!mounted) return;
           Navigator.pushReplacementNamed(context, '/home');

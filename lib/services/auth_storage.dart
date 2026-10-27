@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_client.dart';
+import 'logger_service.dart';
+import 'socket_service.dart';
 
 class AuthStorage {
   static final Map<String, dynamic> _mem = {};
@@ -66,6 +68,9 @@ class AuthStorage {
     return _get('auth_token') as String?;
   }
 
+  /// Versão síncrona de [getToken] — token atual (fonte da verdade).
+  static String? getTokenSync() => _get('auth_token') as String?;
+
   static Future<void> saveUser({
     String? id,
     String? name,
@@ -121,16 +126,13 @@ class AuthStorage {
 
   static Future<String?> getUserProfilePhoto() async => _get('user_profile_photo') as String?;
 
+  /// `empresaId` é obtido do `/auth/me` (o JWT atual não contém `empresaId`).
   static Future<String?> getEmpresaId() async {
-    final payload = _getJwtPayload();
-    if (payload != null && payload['empresaId'] != null && payload['empresaId'].toString().trim().isNotEmpty) {
-      return payload['empresaId'].toString().trim();
-    }
     return _get('user_empresa_id') as String?;
   }
 
-  /// Retorna o role decodificando diretamente do JWT token assinado (impede alteração manual no LocalStorage)
-  static Future<String?> getUserRole() async {
+  /// Extrai a função (`funcao`) gravada diretamente no payload do JWT assinado.
+  static String? _getRoleDoJwt() {
     final payload = _getJwtPayload();
     if (payload != null) {
       if (payload['funcao'] != null && payload['funcao'].toString().trim().isNotEmpty) {
@@ -146,6 +148,13 @@ class AuthStorage {
         return payload['perfil'].toString().trim();
       }
     }
+    return null;
+  }
+
+  /// Retorna o role decodificando diretamente do JWT token assinado (impede alteração manual no LocalStorage)
+  static Future<String?> getUserRole() async {
+    final jwtRole = _getRoleDoJwt();
+    if (jwtRole != null) return jwtRole;
     final storedRole = _get('user_role') as String?;
     return storedRole?.trim();
   }
@@ -155,20 +164,51 @@ class AuthStorage {
   static Future<String?> getEmpresaStatus() async => _get('user_empresa_status') as String?;
   static Future<String?> getPlano() async => _get('user_plano') as String?;
 
-  /// Retorna se é admin da empresa verificando o JWT token assinado
+  /// Retorna se é admin de empresa ativa: exige `funcao = ADMIN_EMPRESA`,
+  /// `empresaId != null` e `empresaStatus = ATIVA` (não libera o menu empresarial
+  /// apenas porque uma assinatura ficou ativa).
+  ///
+  /// Durante o boot (enquanto [_syncFuture] está em andamento e `empresaStatus`
+  /// ainda é `null` no cache legado), preserva o estado local de `empresaId`
+  /// para evitar oscilação visual do menu até o `/auth/me` concluir.
   static Future<bool> isEmpresaAdmin() async {
-    final payload = _getJwtPayload();
-    if (payload != null && payload['isEmpresaAdmin'] != null) {
-      return payload['isEmpresaAdmin'] == true;
+    final role = (await getUserRole())?.trim().toUpperCase();
+    final isRoleAdmin = role == 'ADMIN_EMPRESA' || role == 'EMPRESA_ADMIN';
+    if (!isRoleAdmin) return false;
+
+    final empId = (await getEmpresaId())?.trim();
+    if (empId == null || empId.isEmpty) return false;
+
+    final empStatus = (await getEmpresaStatus())?.trim().toUpperCase();
+    if (empStatus == null && _syncFuture != null) {
+      return _get('user_is_empresa_admin') == true;
     }
-    final role = await getUserRole();
-    if (role != null) {
-      final rUpper = role.trim().toUpperCase();
-      if ( rUpper == 'EMPRESA_ADMIN' || rUpper == 'ADMIN_EMPRESA') {
-        return true;
-      }
+    return empStatus == 'ATIVA';
+  }
+
+  /// Retorna `true` para admin ou funcionário com empresa vinculada e ativa:
+  /// - `funcao` em `ADMIN_EMPRESA` / `EMPRESA_ADMIN` / `FUNCIONARIO_EMPRESA`
+  /// - `empresaId != null`
+  /// - `empresaStatus = ATIVA`
+  ///
+  /// Durante o boot (enquanto [_syncFuture] está em andamento e `empresaStatus`
+  /// ainda é `null` no cache legado), diferencia "dados ainda carregando" de
+  /// "usuário não pertence a uma empresa ativa" para evitar que o menu pisque.
+  static Future<bool> temContextoEmpresarialAtivo() async {
+    final role = (await getUserRole())?.trim().toUpperCase();
+    final isRoleEmpresarial = role == 'ADMIN_EMPRESA' ||
+        role == 'EMPRESA_ADMIN' ||
+        role == 'FUNCIONARIO_EMPRESA';
+    if (!isRoleEmpresarial) return false;
+
+    final empId = (await getEmpresaId())?.trim();
+    if (empId == null || empId.isEmpty) return false;
+
+    final empStatus = (await getEmpresaStatus())?.trim().toUpperCase();
+    if (empStatus == null && _syncFuture != null) {
+      return true;
     }
-    return _get('user_is_empresa_admin') == true;
+    return empStatus == 'ATIVA';
   }
 
   /// Limpa o contexto empresarial após efetivação do downgrade ou 403 em rota empresarial.
@@ -228,74 +268,195 @@ class AuthStorage {
     return isLoggedInSync();
   }
 
-  static Future<bool>? _refreshFuture;
+  static Future<bool>? _syncFuture;
 
-  /// Relê o usuário do servidor e troca o token.
+  /// Sincroniza os dados do usuário via `GET /auth/me` e só faz refresh se a
+  /// função (`funcao`) no banco divergir da função gravada no JWT.
   ///
-  /// Executa sem disparar chamadas paralelas com o token antigo (single-flight).
-  /// A função mora no JWT: sem o refresh, getUserRole()/isEmpresaAdmin()
-  /// continuam dizendo CLIENTE depois da promoção ou vice-versa.
+  /// Fluxo:
+  /// 1. `GET /auth/me` e atualização dos dados locais.
+  /// 2. Comparação de `funcao` do `/auth/me` com a função do JWT (sem comparar
+  ///    `empresaId`, pois o campo não existe no JWT).
+  /// 3. Se a função mudou:
+  ///    - `POST /auth/refresh` (centralizado e deduplicado no [ApiClient])
+  ///    - Salva o token novo antes de chamadas subsequentes
+  ///    - Reconecta o WebSocket com o token novo e reentra nas salas
+  ///    - `GET /auth/me` novamente com o token novo e atualiza dados locais
   static Future<bool> atualizarUsuarioDoServidor() async {
-    if (_refreshFuture != null) {
-      return _refreshFuture!;
+    if (_syncFuture != null) {
+      return _syncFuture!;
     }
-    _refreshFuture = _executarAtualizacaoUsuario();
+    _syncFuture = _sincronizarUsuario();
     try {
-      return await _refreshFuture!;
+      return await _syncFuture!;
     } finally {
-      _refreshFuture = null;
+      _syncFuture = null;
     }
   }
 
-  static Future<bool> _executarAtualizacaoUsuario() async {
+  /// Mantido por compatibilidade: delega para [atualizarUsuarioDoServidor], que
+  /// verifica `/auth/me` primeiro e só executa refresh quando a função mudou.
+  static Future<bool> renovarTokenEAtualizarUsuario() =>
+      atualizarUsuarioDoServidor();
+
+  static String _normalizarRole(String role) {
+    final r = role.trim().toUpperCase();
+    if (r == 'EMPRESA_ADMIN') return 'ADMIN_EMPRESA';
+    return r;
+  }
+
+  static Future<bool> _sincronizarUsuario() async {
+    // Se já houver um refresh em andamento no ApiClient, aguarda sua conclusão
+    // antes de ler o token para o GET /auth/me.
+    await ApiClient.aguardarRefreshEmAndamento();
+
     final token = await getToken();
-    if (token == null) return false;
+    if (token == null || token.isEmpty) return false;
+
+    final funcaoJwtAntes = _getRoleDoJwt();
 
     try {
-      final refresh = await ApiClient.post('/auth/refresh', token: token);
-      if (refresh.statusCode != 200) return false;
-      final novoToken = _lerToken(refresh.body);
-      if (novoToken.isEmpty) return false;
-      await saveToken(novoToken);
-
-      final me = await ApiClient.get('/auth/me', token: novoToken);
-      if (me.statusCode != 200) return false;
+      final me = await ApiClient.get('/auth/me', token: token);
+      if (me.statusCode != 200) {
+        loggerService.w(
+          'Falha ao sincronizar /auth/me — status ${me.statusCode}',
+        );
+        return false;
+      }
       final data = jsonDecode(me.body) as Map<String, dynamic>;
 
-      final funcao = data['funcao']?.toString();
-      final empresaId = data['empresaId']?.toString();
-      final empresaStatus = data['empresaStatus']?.toString() ??
-          (data['empresa'] is Map ? data['empresa']['status']?.toString() : null);
-      final plano = data['plano'] is Map
-          ? (data['plano']['planoChave'] ?? data['plano']['nome'])?.toString()
-          : data['plano']?.toString();
+      await _salvarDadosDoMe(data);
 
-      await saveUser(
-        role: funcao,
-        isEmpresaAdmin: funcao == 'ADMIN_EMPRESA',
-        empresaStatus: empresaStatus,
-        plano: plano,
-      );
-      if (empresaId != null && empresaId.isNotEmpty) {
-        await saveUser(empresaId: empresaId);
-      } else {
-        _remove('user_empresa_id'); // saveUser não apaga com null
+      final funcaoMe = data['funcao']?.toString().trim();
+      final funcaoJwtAtual = _getRoleDoJwt();
+
+      final funcaoMudouEmRelacaoAoJwt = funcaoMe != null &&
+          funcaoMe.isNotEmpty &&
+          funcaoJwtAtual != null &&
+          funcaoJwtAtual.isNotEmpty &&
+          _normalizarRole(funcaoMe) != _normalizarRole(funcaoJwtAtual);
+
+      if (funcaoMudouEmRelacaoAoJwt) {
+        final resultado = await ApiClient.renovarToken(reconectarSocket: true);
+        final novoToken = resultado.token;
+        if (novoToken == null || novoToken.isEmpty) {
+          usuarioAtualizadoNotifier.value++;
+          return false;
+        }
+
+        final meNovo = await ApiClient.get('/auth/me', token: novoToken);
+        if (meNovo.statusCode == 200) {
+          final dataNovo = jsonDecode(meNovo.body) as Map<String, dynamic>;
+          await _salvarDadosDoMe(dataNovo);
+        } else {
+          loggerService.w(
+            'Falha ao buscar /auth/me após refresh — status ${meNovo.statusCode}',
+          );
+          usuarioAtualizadoNotifier.value++;
+          return false;
+        }
+      } else if (funcaoJwtAntes != null &&
+          funcaoJwtAtual != null &&
+          funcaoJwtAntes.toUpperCase() != funcaoJwtAtual.toUpperCase()) {
+        // Caso o próprio GET /auth/me tenha sofrido 401 e o interceptor já tenha
+        // renovado o token com uma função nova, garante a reconexão do socket.
+        final tokenAtual = getTokenSync();
+        if (tokenAtual != null && tokenAtual.isNotEmpty) {
+          socketService.reconectarComNovoToken(tokenAtual);
+        }
       }
+
       usuarioAtualizadoNotifier.value++;
       return true;
-    } catch (_) {
+    } catch (e, stackTrace) {
+      loggerService.e(
+        'Falha ao sincronizar usuário',
+        error: e,
+        stackTrace: stackTrace,
+      );
       return false;
     }
   }
 
-  /// O backend devolve o token como texto puro (igual ao login).
-  static String _lerToken(String body) {
-    try {
-      final d = jsonDecode(body);
-      if (d is String) return d;
-      if (d is Map && d['token'] != null) return d['token'].toString();
-    } catch (_) {}
-    return body.trim();
+  static Future<void> _salvarDadosDoMe(Map<String, dynamic> data) async {
+    final funcao = data['funcao']?.toString().trim();
+    final empresaMap = data['empresa'] is Map ? data['empresa'] as Map : null;
+    final empresaId = (data['empresaId'] ??
+            empresaMap?['id'] ??
+            empresaMap?['_id'])
+        ?.toString()
+        .trim();
+    final empresaStatus =
+        (data['empresaStatus'] ?? empresaMap?['status'])?.toString().trim();
+    final plano = (data['plano'] is Map
+            ? (data['plano']['planoChave'] ?? data['plano']['nome'])
+            : data['plano'])
+        ?.toString()
+        .trim();
+
+    final id = (data['id'] ?? data['usuarioId'] ?? data['userId'] ?? data['sub'])
+        ?.toString()
+        .trim();
+    final nome = (data['nome'] ?? data['name'] ?? '').toString().trim();
+    final sobrenome =
+        (data['sobrenome'] ?? data['lastName'] ?? '').toString().trim();
+    final nomeCompleto =
+        [nome, sobrenome].where((s) => s.isNotEmpty).join(' ').trim();
+    final email = (data['email'] ?? '').toString().trim();
+    final contemCampoFoto = data.containsKey('fotoPerfil') ||
+        data.containsKey('profilePhoto') ||
+        data.containsKey('avatar') ||
+        data.containsKey('picture');
+    final fotoPerfil = (data['fotoPerfil'] ??
+            data['profilePhoto'] ??
+            data['avatar'] ??
+            data['picture'] ??
+            '')
+        .toString()
+        .trim();
+    final telefone = (data['telefone'] ?? data['phone'] ?? data['celular'] ?? '')
+        .toString()
+        .trim();
+    final memberSince = (data['memberSince'] ??
+            data['createdAt'] ??
+            data['dataCriacao'] ??
+            data['created_at'] ??
+            data['membroDesde'] ??
+            '')
+        .toString()
+        .trim();
+
+    final rUpper = funcao?.toUpperCase();
+    final isAdmin = rUpper == 'ADMIN_EMPRESA' || rUpper == 'EMPRESA_ADMIN';
+
+    await saveUser(
+      id: (id != null && id.isNotEmpty) ? id : null,
+      name: nomeCompleto.isNotEmpty ? nomeCompleto : null,
+      email: email.isNotEmpty ? email : null,
+      profilePhoto: fotoPerfil.isNotEmpty ? fotoPerfil : null,
+      phone: telefone.isNotEmpty ? telefone : null,
+      memberSince: memberSince.isNotEmpty ? memberSince : null,
+      role: (funcao != null && funcao.isNotEmpty) ? funcao : null,
+      isEmpresaAdmin: isAdmin,
+      plano: (plano != null && plano.isNotEmpty) ? plano : null,
+    );
+
+    if (fotoPerfil.isEmpty && contemCampoFoto) {
+      // Se o backend devolver `"fotoPerfil": null`, remove explicitamente a foto antiga.
+      _remove('user_profile_photo');
+    }
+
+    if (empresaId != null && empresaId.isNotEmpty) {
+      await saveUser(empresaId: empresaId);
+    } else {
+      _remove('user_empresa_id'); // saveUser não apaga com null
+    }
+
+    if (empresaStatus != null && empresaStatus.isNotEmpty) {
+      await saveUser(empresaStatus: empresaStatus);
+    } else {
+      _remove('user_empresa_status'); // limpa explicitamente quando nulo ou ausente
+    }
   }
 }
 

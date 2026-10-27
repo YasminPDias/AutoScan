@@ -118,6 +118,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     }
   }
 
+  static const int _maxFotoSize = 10 * 1024 * 1024; // 10 MB
+
   Future<void> _pickProfilePhoto() async {
     try {
       final result = await FilePicker.platform.pickFiles(
@@ -127,15 +129,38 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       );
 
       if (result != null && result.files.isNotEmpty) {
-        Uint8List? bytes = result.files.first.bytes;
-        if (bytes == null && result.files.first.path != null) {
-          final file = File(result.files.first.path!);
+        final pickedFile = result.files.first;
+        if (pickedFile.size > _maxFotoSize) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Arquivo muito grande. Máximo 10MB.'),
+              ),
+            );
+          }
+          return;
+        }
+
+        Uint8List? bytes = pickedFile.bytes;
+        if (bytes == null && pickedFile.path != null) {
+          final file = File(pickedFile.path!);
           if (await file.exists()) {
             bytes = await file.readAsBytes();
           }
         }
 
         if (bytes != null) {
+          if (bytes.length > _maxFotoSize) {
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Arquivo muito grande. Máximo 10MB.'),
+                ),
+              );
+            }
+            return;
+          }
+
           // Comprimir imagem se necessário
           final image = img.decodeImage(bytes);
           if (image != null) {
@@ -145,7 +170,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             if (mounted) {
               setState(() {
                 _newProfilePhotoBytes = Uint8List.fromList(compressed);
-                _newProfilePhotoPath = result.files.first.name;
+                _newProfilePhotoPath = pickedFile.name;
               });
             }
           }

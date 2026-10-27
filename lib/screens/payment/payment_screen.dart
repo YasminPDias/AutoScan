@@ -708,10 +708,10 @@ class _PaymentScreenState extends State<PaymentScreen> {
   }
 
   Future<void> _aguardarAtivacao() async {
-    final token = await AuthStorage.getToken();
-    if (!mounted || token == null) return;
-
     for (var tentativa = 0; tentativa < 10; tentativa++) {
+      final token = await AuthStorage.getToken();
+      if (!mounted || token == null || token.isEmpty) return;
+
       final res = await PagamentoService.consultarStatus(
         token: token,
         empresaId: _empresaId,
@@ -720,7 +720,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
       if (res['success'] == true) {
         final status = res['status'] as StatusPagamento;
-        final pronto = status.temAcesso &&
+        final pronto = status.status == StatusAssinatura.ativa &&
+            status.temAcesso &&
             (_empresaId == null || status.empresaStatus == 'ATIVA');
         if (pronto) {
           _irParaProximaTela();
@@ -943,23 +944,49 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
   Future<void> _irParaProximaTela() async {
     // A role (ADMIN_EMPRESA) foi concedida pelo BACKEND ao confirmar o
-    // pagamento. Aqui só relemos do servidor — nunca gravamos localmente.
-    // Se a role mora no JWT, `atualizarUsuarioDoServidor` também precisa
-    // renovar o token (ver NOTAS_BACKEND.md).
+    // pagamento. `atualizarUsuarioDoServidor` consulta GET /auth/me e, se a
+    // função mudou em relação ao JWT, renova o token e reconecta o WebSocket.
+    bool sincronizado = false;
     try {
-      await AuthStorage.atualizarUsuarioDoServidor();
-      await AssinaturaStore.instancia.carregar(empresaId: _empresaId);
+      sincronizado = await AuthStorage.atualizarUsuarioDoServidor();
+      if (sincronizado) {
+        await AssinaturaStore.instancia.carregar(empresaId: _empresaId);
+      }
     } catch (e) {
       debugPrint('refresh pós-pagamento falhou: $e');
     }
     if (!mounted) return;
 
-    if (_empresaId != null) {
-      Navigator.pushReplacementNamed(context, '/empresa/funcionarios',
-          arguments: {'empresaId': _empresaId});
-    } else {
-      Navigator.pushReplacementNamed(context, '/home');
+    if (!sincronizado) {
+      setState(() => _isSubmitting = false);
+      _mostrarErro(
+        'Pagamento confirmado, mas não foi possível sincronizar sua conta. Tente novamente.',
+      );
+      return;
     }
+
+    if (_empresaId != null) {
+      final contextoEmpresarialAtivo =
+          await AuthStorage.temContextoEmpresarialAtivo();
+      final promocaoConfirmada = await AuthStorage.isEmpresaAdmin();
+      final empIdConfirmado = await AuthStorage.getEmpresaId();
+      if (!mounted) return;
+      if (!contextoEmpresarialAtivo ||
+          empIdConfirmado == null ||
+          empIdConfirmado.isEmpty) {
+        setState(() => _isSubmitting = false);
+        _mostrarErro(
+          'Aguardando confirmação do contexto empresarial. Tente novamente em instantes.',
+        );
+        return;
+      }
+      if (promocaoConfirmada) {
+        Navigator.pushReplacementNamed(context, '/empresa/funcionarios',
+            arguments: {'empresaId': empIdConfirmado});
+        return;
+      }
+    }
+    Navigator.pushReplacementNamed(context, '/home');
   }
 
   @override

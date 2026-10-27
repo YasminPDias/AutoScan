@@ -23,6 +23,7 @@ class _AppDrawerState extends State<AppDrawer> {
   String _userEmail = '';
   String _userRole = '';
   bool _isEmpresaAdmin = false;
+  bool _temContextoEmpresarial = false;
   Uint8List? _profilePhotoBytes;
   String? _profilePhotoUrl;
   bool _photoLoadFailed = false;
@@ -32,10 +33,7 @@ class _AppDrawerState extends State<AppDrawer> {
     return role == 'ADMIN' || role == 'ASSISTENTE';
   }
 
-  bool get _isEmpresa {
-    final role = _userRole.trim().toUpperCase();
-    return role == 'ADMIN_EMPRESA' || role == 'FUNCIONARIO_EMPRESA' || role == 'EMPRESA_ADMIN';
-  }
+  bool get _isEmpresa => _temContextoEmpresarial;
 
   bool get _deveExibirAtendimentos {
     final role = _userRole.trim().toUpperCase();
@@ -136,6 +134,13 @@ class _AppDrawerState extends State<AppDrawer> {
   void initState() {
     super.initState();
     _loadUserData();
+    AuthStorage.usuarioAtualizadoNotifier.addListener(_loadUserData);
+  }
+
+  @override
+  void dispose() {
+    AuthStorage.usuarioAtualizadoNotifier.removeListener(_loadUserData);
+    super.dispose();
   }
 
   Future<void> _loadUserData() async {
@@ -144,6 +149,7 @@ class _AppDrawerState extends State<AppDrawer> {
     final photo = await AuthStorage.getUserProfilePhoto();
     final role = await AuthStorage.getUserRole();
     final isEmpAdmin = await AuthStorage.isEmpresaAdmin();
+    final temContextoEmp = await AuthStorage.temContextoEmpresarialAtivo();
 
     Uint8List? photoBytes;
     String? photoUrl;
@@ -160,6 +166,7 @@ class _AppDrawerState extends State<AppDrawer> {
         _userEmail = email ?? '';
         _userRole = role ?? '';
         _isEmpresaAdmin = isEmpAdmin;
+        _temContextoEmpresarial = temContextoEmp;
         _profilePhotoBytes = photoBytes;
         _profilePhotoUrl = photoUrl;
         _photoLoadFailed = false;
@@ -372,7 +379,7 @@ class _AppDrawerState extends State<AppDrawer> {
                     },
                   ),
                 ],
-                if (_isEmpresaAdmin || _userRole.trim().toUpperCase() == 'ADMIN_EMPRESA')
+                if (_isEmpresaAdmin)
                   ListTile(
                     leading: const Icon(Icons.business),
                     title: const Text('Empresa'),

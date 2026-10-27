@@ -111,10 +111,21 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
       if (!mounted) return;
       if (res['success'] == true) {
         final st = res['status'] as StatusPagamento;
-        if (st.status == StatusAssinatura.ativa && st.temAcesso) {
+        final pagoConfirmado = st.status == StatusAssinatura.ativa && st.temAcesso;
+        final empresaPronta = empId == null || st.empresaStatus == 'ATIVA';
+        if (pagoConfirmado && empresaPronta) {
+          final sincronizado = await AuthStorage.atualizarUsuarioDoServidor();
+          if (!sincronizado) {
+            return;
+          }
+          if (empId != null) {
+            final contextoAtivo = await AuthStorage.temContextoEmpresarialAtivo();
+            if (!contextoAtivo) {
+              return;
+            }
+          }
           _pollingPix?.cancel();
           _pollingPix = null;
-          await AuthStorage.atualizarUsuarioDoServidor();
           await AssinaturaStore.instancia.recarregar(empresaId: empId);
           await _carregar();
           if (mounted) {

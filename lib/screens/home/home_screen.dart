@@ -42,10 +42,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadUserData() async {
+    final token = await AuthStorage.getToken();
     final name = await AuthStorage.getUserName();
     final role = await AuthStorage.getUserRole();
     if (!mounted) return;
     setState(() {
+      if (token != null && token.isNotEmpty) _token = token;
       _userName = name?.trim() ?? '';
       _userRole = role?.trim() ?? '';
     });

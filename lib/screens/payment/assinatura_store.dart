@@ -85,25 +85,37 @@ class AssinaturaStore {
     }
   }
 
-  /// Executa a sequência obrigatória de atualização após efetivação do downgrade (Seção 7):
-  /// 1. POST /auth/refresh
-  /// 2. Salvar o token retornado
-  /// 3. GET /auth/me usando somente o token novo
-  /// 4. Atualizar o armazenamento local
-  /// 5. Limpar o empresaId ativo do contexto do usuário
-  /// 6. GET /pagamentos/status sem empresaId
-  /// 7. Recarregar menus, permissões e tela de diagnósticos
+  /// Executa a sequência obrigatória de atualização após efetivação do downgrade:
+  /// 1. GET /auth/me via `atualizarUsuarioDoServidor()` (que renova o token e
+  ///    reconecta o WebSocket somente se a função realmente mudou).
+  /// 2. Confirma que `funcao = CLIENTE`, `empresaId = null`,
+  ///    `empresaStatus = null` e `origem = PESSOAL`.
+  /// 3. Somente depois disso limpa o contexto empresarial, atualiza menus e
+  ///    recarrega o plano pessoal.
   Future<void> executarTransicaoParaCliente() async {
     final ok = await AuthStorage.atualizarUsuarioDoServidor();
     if (!ok) return;
 
-    await AuthStorage.limparContextoEmpresarial();
+    final role = (await AuthStorage.getUserRole())?.trim().toUpperCase();
+    final empId = await AuthStorage.getEmpresaId();
+    final empStatus = await AuthStorage.getEmpresaStatus();
+
+    final efetivadoNoMe = role == 'CLIENTE' &&
+        (empId == null || empId.isEmpty) &&
+        (empStatus == null || empStatus.isEmpty);
+    if (!efetivadoNoMe) {
+      return;
+    }
 
     final token = await AuthStorage.getToken();
-    if (token != null) {
-      final res = await PagamentoService.consultarStatus(token: token);
-      if (res['success'] == true) {
-        status.value = res['status'] as StatusPagamento;
+    if (token == null) return;
+
+    final res = await PagamentoService.consultarStatus(token: token);
+    if (res['success'] == true) {
+      final sp = res['status'] as StatusPagamento;
+      if (sp.origem == 'PESSOAL') {
+        await AuthStorage.limparContextoEmpresarial();
+        status.value = sp;
       }
     }
   }

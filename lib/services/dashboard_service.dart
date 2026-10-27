@@ -1,6 +1,5 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
-import 'api_config.dart';
+import 'api_client.dart';
 import 'logger_service.dart';
 
 class DashboardService {
@@ -10,12 +9,9 @@ class DashboardService {
     loggerService.d('Buscando resumo de diagnósticos para o dashboard');
 
     try {
-      final response = await http.get(
-        Uri.parse('${ApiConfig.baseUrl}/dashboard/diagnosticos'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
+      final response = await ApiClient.get(
+        '/dashboard/diagnosticos',
+        token: token,
       );
 
       loggerService.d('Resposta resumo dashboard - Status: ${response.statusCode}');
@@ -37,12 +33,9 @@ class DashboardService {
     loggerService.d('Buscando histórico semanal para o dashboard');
 
     try {
-      final response = await http.get(
-        Uri.parse('${ApiConfig.baseUrl}/dashboard/diagnosticos/historico'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
+      final response = await ApiClient.get(
+        '/dashboard/diagnosticos/historico',
+        token: token,
       );
 
       loggerService.d('Resposta histórico semanal - Status: ${response.statusCode}');

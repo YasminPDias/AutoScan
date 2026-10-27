@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:autex/screens/payment/assinatura_store.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'api_client.dart';
 import 'api_config.dart';
 import 'auth_storage.dart';
 import 'logger_service.dart';
@@ -263,22 +264,17 @@ class AuthService {
     String? userId,
     String? email,
   }) async {
-    final headers = {
-      'Content-Type': 'application/json',
-      'Authorization': 'Bearer $token',
-    };
-
-    final endpoints = <String>[];
+    final paths = <String>[];
     if (userId != null && userId.trim().isNotEmpty) {
-      endpoints.add('${ApiConfig.baseUrl}/usuario/${userId.trim()}');
+      paths.add('/usuario/${userId.trim()}');
     }
-    endpoints.add('${ApiConfig.baseUrl}/usuario');
+    paths.add('/usuario');
 
-    for (final endpoint in endpoints) {
+    for (final path in paths) {
       try {
-        final response = await http.get(Uri.parse(endpoint), headers: headers);
+        final response = await ApiClient.get(path, token: token);
         logN.w(
-          '[buscarPerfilCompleto] GET $endpoint -> ${response.statusCode} | body: ${response.body}',
+          '[buscarPerfilCompleto] GET $path -> ${response.statusCode} | body: ${response.body}',
         );
         if (response.statusCode != 200 && response.statusCode != 201) {
           continue;
@@ -460,36 +456,35 @@ class AuthService {
     final nomeCompleto = '$nome $sobrenome'.trim();
 
     final endpoint = Uri.parse('${ApiConfig.baseUrl}/auth/perfil');
-    final headers = {
-      'Content-Type': 'application/json',
-      'Authorization': 'Bearer $token',
-    };
 
-    http.Response? response;
+    http.Response response;
     final hasArquivo =
         fotoPerfilArquivoBytes != null && fotoPerfilArquivoBytes.isNotEmpty;
 
     if (hasArquivo) {
-      final request = http.MultipartRequest('PUT', endpoint)
-        ..headers.addAll({'Authorization': 'Bearer $token'})
-        ..fields['nome'] = nome
-        ..fields['sobrenome'] = sobrenome
-        ..fields['telefone'] = telefone;
+      response = await ApiClient.multipart(
+        '/auth/perfil',
+        token: token,
+        construir: (_) {
+          final request = http.MultipartRequest('PUT', endpoint)
+            ..fields['nome'] = nome
+            ..fields['sobrenome'] = sobrenome
+            ..fields['telefone'] = telefone;
 
-      request.files.add(
-        http.MultipartFile.fromBytes(
-          'fotoPerfilArquivo',
-          fotoPerfilArquivoBytes,
-          filename:
-              (fotoPerfilArquivoNome != null &&
-                  fotoPerfilArquivoNome.trim().isNotEmpty)
-              ? fotoPerfilArquivoNome.trim()
-              : 'perfil.jpg',
-        ),
+          request.files.add(
+            http.MultipartFile.fromBytes(
+              'fotoPerfilArquivo',
+              fotoPerfilArquivoBytes,
+              filename:
+                  (fotoPerfilArquivoNome != null &&
+                      fotoPerfilArquivoNome.trim().isNotEmpty)
+                  ? fotoPerfilArquivoNome.trim()
+                  : 'perfil.jpg',
+            ),
+          );
+          return request;
+        },
       );
-
-      final streamed = await request.send();
-      response = await http.Response.fromStream(streamed);
     } else {
       final Map<String, dynamic> body = {
         'nome': nome,
@@ -501,10 +496,10 @@ class AuthService {
         body['fotoPerfil'] = 'data:image/jpeg;base64,$fotoPerfil';
       }
 
-      response = await http.put(
-        endpoint,
-        headers: headers,
-        body: jsonEncode(body),
+      response = await ApiClient.put(
+        '/auth/perfil',
+        token: token,
+        body: body,
       );
     }
 
@@ -575,10 +570,17 @@ class AuthService {
   }) async {
     loggerService.d('Iniciando alteração de senha');
 
+    // Lê o token mais recente do AuthStorage imediatamente antes do envio.
+    // Não passa pelo retry de 401 do ApiClient porque, em /auth/senha, um 401
+    // pode significar "senha atual incorreta" e não deve deslogar o usuário.
+    final tokenAtual = await AuthStorage.getToken();
+    final tokenEfetivo =
+        (tokenAtual != null && tokenAtual.isNotEmpty) ? tokenAtual : token;
+
     final endpoint = Uri.parse('${ApiConfig.baseUrl}/auth/senha');
     final headers = {
       'Content-Type': 'application/json',
-      'Authorization': 'Bearer $token',
+      'Authorization': 'Bearer $tokenEfetivo',
     };
 
     final body = jsonEncode({
