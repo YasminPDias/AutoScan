@@ -511,6 +511,34 @@ class _PaymentScreenState extends State<PaymentScreen> {
                       erroModal = null;
                     }),
                   )
+                else if (defaultTargetPlatform == TargetPlatform.iOS)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: AppColors.divider),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: CardField(
+                      enablePostalCode: false,
+                      cursorColor: AppColors.primaryRed,
+                      style: const TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 16,
+                      ),
+                      decoration: const InputDecoration(
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                      ),
+                      onCardChanged: (d) => setSheet(() {
+                        tempCard = d;
+                        erroModal = null;
+                      }),
+                    ),
+                  )
                 else
                   CardFormField(
                     countryCode: 'BR',

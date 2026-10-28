@@ -616,6 +616,25 @@ class AuthService {
     }
   }
 
+  static bool _exclusaoEmAndamento = false;
+
+  /// Limpa toda a sessão local, caches de usuário/empresa/plano, conversas,
+  /// imagens em memória, WebSocket, token FCM local e operações pendentes,
+  /// sem chamar `POST /auth/logout` no servidor (usado quando o backend já
+  /// invalidou a sessão, como após `DELETE /auth/conta` 204).
+  static Future<void> limparSessaoLocal() async {
+    ApiClient.cancelarOperacoesPendentes();
+    await pushService.limparTokenLocal();
+    socketService.desconectar();
+    ChatReadTracker.limpar();
+    AssinaturaStore.instancia.limpar();
+    try {
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    } catch (_) {}
+    await AuthStorage.clear();
+  }
+
   /// Ponto único de logout — invalida a sessão no backend, desregistra o
   /// push, desconecta o socket, limpa a sessão salva, e navega pro login.
   static Future<void> logout(BuildContext context) async {
@@ -639,13 +658,200 @@ class AuthService {
     }
 
     await pushService.desregistrar(); // precisa do token ainda válido
-    socketService.desconectar();
-    ChatReadTracker.limpar();
-    await AuthStorage.clear();
+    await limparSessaoLocal();
 
     if (context.mounted) {
       Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
     }
+  }
+
+  /// Exclui permanentemente a conta do usuário autenticado (`DELETE /auth/conta`).
+  ///
+  /// Regras do contrato:
+  /// - Envia uma única requisição autenticada com `{"senha": ...}` (sem ID na URL ou corpo).
+  /// - Nunca salva, loga ou envia a senha para analytics.
+  /// - Não faz refresh nem repete a chamada.
+  /// - Não chama `POST /auth/logout` após `204`.
+  /// - Em `204`: limpa token, sessão e todos os caches locais.
+  /// - Em `400`: retorna erro de validação para pedir a senha novamente.
+  /// - Em `401`: distingue senha incorreta (`sessaoInvalida: false`) de sessão/token
+  ///   inválido (`sessaoInvalida: true`, limpando a sessão local).
+  /// - Em `404`: trata como sessão encerrada (`sessaoInvalida: true`) e limpa sessão local.
+  /// - Em `5xx` ou falha de rede: mantém a conta local e permite nova tentativa.
+  static Future<Map<String, dynamic>> excluirConta({
+    required String senha,
+  }) async {
+    if (_exclusaoEmAndamento) {
+      return {
+        'success': false,
+        'statusCode': 409,
+        'sessaoInvalida': false,
+        'message': 'Exclusão de conta já está em andamento.',
+      };
+    }
+
+    if (senha.trim().isEmpty) {
+      return {
+        'success': false,
+        'statusCode': 400,
+        'sessaoInvalida': false,
+        'message': 'Digite sua senha atual para confirmar a exclusão.',
+      };
+    }
+
+    _exclusaoEmAndamento = true;
+    try {
+      await ApiClient.aguardarRefreshEmAndamento();
+
+      final token = await AuthStorage.getToken();
+      if (token == null || token.trim().isEmpty || !AuthStorage.isLoggedInSync()) {
+        await limparSessaoLocal();
+        return {
+          'success': false,
+          'statusCode': 401,
+          'sessaoInvalida': true,
+          'message': 'Sua sessão expirou. Faça login novamente.',
+        };
+      }
+
+      loggerService.d('Iniciando solicitação de exclusão da própria conta');
+
+      final response = await http.delete(
+        Uri.parse('${ApiConfig.baseUrl}/auth/conta'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({'senha': senha}),
+      );
+
+      loggerService.d(
+        'Resposta DELETE /auth/conta - Status: ${response.statusCode}',
+      );
+
+      // 204 No Content (sem corpo JSON) — Conta excluída
+      if (response.statusCode == 204 || response.statusCode == 200) {
+        await limparSessaoLocal();
+        return {
+          'success': true,
+          'statusCode': response.statusCode,
+          'sessaoInvalida': false,
+        };
+      }
+
+      final extractedMessage = _extrairMensagemErro(response.body);
+
+      // 400 Bad Request — Corpo inválido
+      if (response.statusCode == 400) {
+        return {
+          'success': false,
+          'statusCode': 400,
+          'sessaoInvalida': false,
+          'message': extractedMessage.isNotEmpty
+              ? extractedMessage
+              : 'Informe sua senha atual para confirmar a exclusão.',
+        };
+      }
+
+      // 401 Unauthorized — Token ausente/expirado ou senha incorreta
+      if (response.statusCode == 401) {
+        final sessaoInvalida = _isSessaoInvalidaEm401(extractedMessage);
+        if (sessaoInvalida) {
+          await limparSessaoLocal();
+          return {
+            'success': false,
+            'statusCode': 401,
+            'sessaoInvalida': true,
+            'message': extractedMessage.isNotEmpty &&
+                    extractedMessage.toLowerCase() != 'unauthorized'
+                ? extractedMessage
+                : 'Sua sessão expirou. Faça login novamente.',
+          };
+        }
+        return {
+          'success': false,
+          'statusCode': 401,
+          'sessaoInvalida': false,
+          'message': extractedMessage.isNotEmpty
+              ? extractedMessage
+              : 'Senha incorreta. Verifique e tente novamente.',
+        };
+      }
+
+      // 404 Not Found — Usuário não encontrado -> tratar como sessão encerrada
+      if (response.statusCode == 404) {
+        await limparSessaoLocal();
+        return {
+          'success': false,
+          'statusCode': 404,
+          'sessaoInvalida': true,
+          'message': 'Sua sessão foi encerrada. Faça login novamente.',
+        };
+      }
+
+      // 5xx ou outros status — Falha no processamento (mantém conta local)
+      return {
+        'success': false,
+        'statusCode': response.statusCode,
+        'sessaoInvalida': false,
+        'message': extractedMessage.isNotEmpty && response.statusCode < 500
+            ? extractedMessage
+            : 'Não foi possível concluir a exclusão da conta no momento. Tente novamente.',
+      };
+    } catch (e) {
+      loggerService.e('Erro de conexão ao excluir conta: $e');
+      return {
+        'success': false,
+        'statusCode': 0,
+        'sessaoInvalida': false,
+        'message':
+            'Não foi possível concluir a exclusão da conta. Verifique sua conexão e tente novamente.',
+      };
+    } finally {
+      _exclusaoEmAndamento = false;
+    }
+  }
+
+  static String _extrairMensagemErro(String body) {
+    final trimmed = body.trim();
+    if (trimmed.isEmpty) return '';
+    try {
+      final data = jsonDecode(trimmed);
+      if (data is Map) {
+        final raw = data['message'] ?? data['error'];
+        if (raw is List && raw.isNotEmpty) {
+          return raw.map((e) => e.toString()).join('\n');
+        }
+        if (raw != null && raw.toString().trim().isNotEmpty) {
+          return raw.toString().trim();
+        }
+      } else if (data is String && data.trim().isNotEmpty) {
+        return data.trim();
+      }
+    } catch (_) {
+      return trimmed;
+    }
+    return '';
+  }
+
+  static bool _isSessaoInvalidaEm401(String message) {
+    if (!AuthStorage.isLoggedInSync()) return true;
+    final lower = message.trim().toLowerCase();
+    if (lower.isEmpty || lower == 'unauthorized') return true;
+    if (lower.contains('senha') ||
+        lower.contains('credencia') ||
+        lower.contains('password')) {
+      return false;
+    }
+    if (lower.contains('token') ||
+        lower.contains('sessão') ||
+        lower.contains('sessao') ||
+        lower.contains('expirad') ||
+        lower.contains('jwt') ||
+        lower.contains('autenticad')) {
+      return true;
+    }
+    return false;
   }
 /// ════════════════════════════════════════════════════════════════════
 /// Adicione estes 2 métodos na classe AuthService (Flutter).

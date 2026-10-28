@@ -198,6 +198,18 @@ class PushService {
     }
   }
 
+  /// Limpa apenas o token FCM local no dispositivo sem fazer requisição ao
+  /// backend (usado após exclusão de conta ou sessão já invalidada no servidor).
+  Future<void> limparTokenLocal() async {
+    try {
+      await FirebaseMessaging.instance.deleteToken();
+    } catch (e) {
+      loggerService.w('Falha ao remover token FCM local: $e');
+    } finally {
+      _tokenAtual = null;
+    }
+  }
+
   Future<void> _registrarTokenNoBackend(String token) async {
     final authToken = await AuthStorage.getToken();
     if (authToken == null) return; // ainda não logado — tenta de novo após login

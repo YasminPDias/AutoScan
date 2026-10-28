@@ -24,6 +24,11 @@ class ApiClient {
   static final _navigatorKey = navigatorKey; // vem do push_service.dart
   static _OperacaoRefresh? _refreshEmAndamento;
 
+  /// Cancela referências a operações de refresh pendentes (ex.: ao encerrar ou excluir a conta).
+  static void cancelarOperacoesPendentes() {
+    _refreshEmAndamento = null;
+  }
+
   /// Se houver um refresh em andamento, aguarda sua conclusão antes de prosseguir.
   static Future<void> aguardarRefreshEmAndamento() async {
     final emAndamento = _refreshEmAndamento;
@@ -212,7 +217,10 @@ class ApiClient {
 
   static bool _isRotaAuth(String path) {
     final p = path.toLowerCase();
-    return p.contains('/auth/login') || p.contains('/auth/refresh');
+    return p.contains('/auth/login') ||
+        p.contains('/auth/refresh') ||
+        p.contains('/auth/senha') ||
+        p.contains('/auth/conta');
   }
 
   static bool _isRotaEmpresarial(String path) {
