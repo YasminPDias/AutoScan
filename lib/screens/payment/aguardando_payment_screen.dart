@@ -131,8 +131,17 @@ class _AguardandoPagamentoScreenState extends State<AguardandoPagamentoScreen> {
         final empresaPronta = widget.empresaId == null || status.empresaStatus == 'ATIVA';
 
         if (pagoConfirmado && empresaPronta) {
+          final sincronizado = await AuthStorage.atualizarUsuarioDoServidor();
+          if (!sincronizado) {
+            return;
+          }
+          if (widget.empresaId != null) {
+            final contextoAtivo = await AuthStorage.temContextoEmpresarialAtivo();
+            if (!contextoAtivo) {
+              return;
+            }
+          }
           _pararTimers();
-          await AuthStorage.atualizarUsuarioDoServidor();
           if (mounted) {
             Navigator.pop(context, true);
           }

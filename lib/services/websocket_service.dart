@@ -67,7 +67,7 @@ class ChatRealtimeService {
       return;
     }
 
-    socket.emit('entrarChat', {'conversaId': conversaId});
+    socketService.entrarSala(conversaId);
     _wsConnected = socket.connected;
 
     if (_wsConnected) {
@@ -93,8 +93,8 @@ class ChatRealtimeService {
       _wsConnected = true;
       _pollingTimer?.cancel();
       loggerService.i('WebSocket conectado (conversa $conversaId)');
-      // socket.io não lembra salas entre reconexões
-      socketService.socket?.emit('entrarChat', {'conversaId': conversaId});
+      // A reentrada em todas as salas ativas (_salasAtivas) é garantida
+      // pelo handler 'connect' do próprio SocketService.
     };
     socket.on('connect', _connectListener!);
 
@@ -163,12 +163,12 @@ class ChatRealtimeService {
     _pollingTimer?.cancel();
     _pollingTimer = null;
 
+    if (_conversaId != null) {
+      socketService.sairSala(_conversaId!);
+    }
+
     final socket = socketService.socket;
     if (socket != null) {
-      if (_conversaId != null) {
-        socket.emit('sairChat', {'conversaId': _conversaId});
-      }
-
       // Sempre com a referência: `socket.off('connect')` sem ela removeria
       // também os handlers de sessão do SocketService.
       if (_novaMensagemListener != null) {

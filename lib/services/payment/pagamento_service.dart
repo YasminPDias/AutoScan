@@ -117,20 +117,31 @@ class PagamentoService {
   /// nada acontece. Boleto leva dias — ali o polling não ajuda, o que vale
   /// é o cliente sair e voltar depois.
   static Future<Map<String, dynamic>> consultarStatus({
-    required String token,
+    String? token,
     String? empresaId,
   }) async {
     try {
+      final tokenAtual = await AuthStorage.getToken() ?? token ?? '';
+      if (tokenAtual.isEmpty) {
+        return {
+          'success': false,
+          'statusCode': 401,
+          'message': 'Sessão expirada.',
+        };
+      }
       final path = empresaId != null
           ? '/pagamentos/status?empresaId=$empresaId'
           : '/pagamentos/status';
-      final response = await ApiClient.get(path, token: token);
+      final response = await ApiClient.get(path, token: tokenAtual);
 
       if (_ok(response.statusCode)) {
         final json = jsonDecode(response.body) as Map<String, dynamic>;
         return {'success': true, 'status': StatusPagamento.deJson(json)};
       }
-      return _erro(response.body);
+      return {
+        ..._erro(response.body),
+        'statusCode': response.statusCode,
+      };
     } catch (e) {
       loggerService.e('consultarStatus erro: $e');
       return {'success': false, 'message': 'Erro de conexão: $e'};

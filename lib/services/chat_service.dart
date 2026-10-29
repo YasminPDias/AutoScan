@@ -306,36 +306,37 @@ class ChatService {
     String? clientMessageId,
   }) async {
     try {
-      final request = http.MultipartRequest(
-        'POST',
-        ApiClient.uri('/chat/mensagem-midia'),
+      final response = await ApiClient.multipart(
+        '/chat/mensagem-midia',
+        token: token,
+        construir: (_) {
+          final request = http.MultipartRequest(
+            'POST',
+            ApiClient.uri('/chat/mensagem-midia'),
+          );
+          request.fields['conversaId'] = conversaId;
+          request.fields['tipo'] = tipo;
+          if (clientMessageId != null) {
+            request.fields['clientMessageId'] = clientMessageId;
+          }
+          request.files.add(
+            http.MultipartFile.fromBytes(
+              'arquivo',
+              bytes,
+              filename: fileName,
+              // Informativo: o backend detecta o tipo por assinatura binária.
+              contentType: MediaType.parse(contentType),
+            ),
+          );
+          return request;
+        },
       );
-      request.headers['Authorization'] = 'Bearer $token';
-      request.fields['conversaId'] = conversaId;
-      request.fields['tipo'] = tipo;
-      if (clientMessageId != null) {
-        request.fields['clientMessageId'] = clientMessageId;
+      loggerService.d('enviarMidia → ${response.statusCode}');
+
+      if (response.statusCode == 201 || response.statusCode == 200) {
+        return {'success': true, 'data': jsonDecode(response.body)};
       }
-      request.files.add(
-        http.MultipartFile.fromBytes(
-          'arquivo',
-          bytes,
-          filename: fileName,
-          // Informativo: o backend detecta o tipo por assinatura binária.
-          contentType: MediaType.parse(contentType),
-        ),
-      );
-
-      final streamed = await request.send();
-      final body = await streamed.stream.bytesToString();
-      loggerService.d('enviarMidia → ${streamed.statusCode}');
-
-      await ApiClient.tratarExpiracao(streamed.statusCode, body);
-
-      if (streamed.statusCode == 201 || streamed.statusCode == 200) {
-        return {'success': true, 'data': jsonDecode(body)};
-      }
-      return _falha(streamed.statusCode, body);
+      return _falha(response.statusCode, response.body);
     } catch (e) {
       loggerService.e('enviarMidia erro: $e');
       return {'success': false, 'message': 'Falha ao enviar o arquivo.'};
@@ -390,33 +391,34 @@ class ChatService {
     String? contentType,
   }) async {
     try {
-      final request = http.MultipartRequest(
-        'POST',
-        ApiClient.uri('/chat/upload-arquivo'),
+      final response = await ApiClient.multipart(
+        '/chat/upload-arquivo',
+        token: token,
+        construir: (_) {
+          final request = http.MultipartRequest(
+            'POST',
+            ApiClient.uri('/chat/upload-arquivo'),
+          );
+          request.files.add(
+            http.MultipartFile.fromBytes(
+              'arquivo',
+              bytes,
+              filename: fileName,
+              contentType:
+                  contentType != null ? MediaType.parse(contentType) : null,
+            ),
+          );
+          return request;
+        },
       );
-      request.headers['Authorization'] = 'Bearer $token';
-      request.files.add(
-        http.MultipartFile.fromBytes(
-          'arquivo',
-          bytes,
-          filename: fileName,
-          contentType:
-              contentType != null ? MediaType.parse(contentType) : null,
-        ),
-      );
 
-      final streamed = await request.send();
-      final body = await streamed.stream.bytesToString();
-
-      await ApiClient.tratarExpiracao(streamed.statusCode, body);
-
-      if (streamed.statusCode == 201 || streamed.statusCode == 200) {
-        final data = jsonDecode(body) as Map<String, dynamic>;
+      if (response.statusCode == 201 || response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
         final referencia =
             data['referencia']?.toString() ?? data['url']?.toString();
         return {'success': true, 'referencia': referencia, 'data': data};
       }
-      return _falha(streamed.statusCode, body);
+      return _falha(response.statusCode, response.body);
     } catch (e) {
       loggerService.e('uploadArquivo erro: $e');
       return {'success': false, 'message': 'Falha ao enviar o arquivo.'};

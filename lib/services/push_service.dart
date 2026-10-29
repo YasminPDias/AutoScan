@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:http/http.dart' as http;
+import 'api_client.dart';
 import 'api_config.dart';
 import 'auth_storage.dart';
 import 'chat_read_tracker.dart';
@@ -197,21 +198,30 @@ class PushService {
     }
   }
 
+  /// Limpa apenas o token FCM local no dispositivo sem fazer requisição ao
+  /// backend (usado após exclusão de conta ou sessão já invalidada no servidor).
+  Future<void> limparTokenLocal() async {
+    try {
+      await FirebaseMessaging.instance.deleteToken();
+    } catch (e) {
+      loggerService.w('Falha ao remover token FCM local: $e');
+    } finally {
+      _tokenAtual = null;
+    }
+  }
+
   Future<void> _registrarTokenNoBackend(String token) async {
     final authToken = await AuthStorage.getToken();
     if (authToken == null) return; // ainda não logado — tenta de novo após login
 
     try {
-      final response = await http.post(
-        Uri.parse('${ApiConfig.baseUrl}/dispositivos'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $authToken',
-        },
-        body: jsonEncode({
+      final response = await ApiClient.post(
+        '/dispositivos',
+        token: authToken,
+        body: {
           'fcmToken': token,
           'platform': kIsWeb ? 'web' : (Platform.isIOS ? 'ios' : 'android'),
-        }),
+        },
       );
       loggerService.d('Registro de device token → ${response.statusCode}');
     } catch (e) {

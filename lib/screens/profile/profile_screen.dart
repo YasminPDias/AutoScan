@@ -558,6 +558,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => _mostrarDialogoSobreApp(context),
                 ),
+                _buildSettingItem(
+                  icon: Icons.delete_forever_outlined,
+                  title: 'Excluir minha conta',
+                  iconColor: AppColors.primaryRed,
+                  textColor: AppColors.primaryRed,
+                  trailing: const Icon(
+                    Icons.chevron_right,
+                    color: AppColors.primaryRed,
+                  ),
+                  onTap: () => _mostrarDialogoExcluirConta(context),
+                ),
               ],
             ),
           ),
@@ -767,6 +778,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => _mostrarDialogoSobreApp(context),
                 ),
+                _buildSettingItem(
+                  icon: Icons.delete_forever_outlined,
+                  title: 'Excluir minha conta',
+                  iconColor: AppColors.primaryRed,
+                  textColor: AppColors.primaryRed,
+                  trailing: const Icon(
+                    Icons.chevron_right,
+                    color: AppColors.primaryRed,
+                  ),
+                  onTap: () => _mostrarDialogoExcluirConta(context),
+                ),
                 const SizedBox(height: 24),
                 SizedBox(
                   width: double.infinity,
@@ -841,17 +863,73 @@ class _ProfileScreenState extends State<ProfileScreen> {
     required String title,
     required Widget trailing,
     VoidCallback? onTap,
+    Color? iconColor,
+    Color? textColor,
   }) {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: ListTile(
-        leading: Icon(icon, color: AppColors.textPrimary),
+        leading: Icon(icon, color: iconColor ?? AppColors.textPrimary),
         title: Text(
           title,
-          style: const TextStyle(fontSize: 15, color: AppColors.textPrimary),
+          style: TextStyle(
+            fontSize: 15,
+            color: textColor ?? AppColors.textPrimary,
+            fontWeight: textColor != null ? FontWeight.w600 : FontWeight.normal,
+          ),
         ),
         trailing: trailing,
         onTap: onTap,
+      ),
+    );
+  }
+
+  void _limparCacheTelaPerfil() {
+    if (!mounted) return;
+    setState(() {
+      _userName = '';
+      _userEmail = '';
+      _userRole = '';
+      _userPhone = '';
+      _memberSince = '';
+      _totalDiagnostics = '--';
+      _recentDiagnostics = [];
+      _profilePhotoBytes = null;
+      _profilePhotoUrl = null;
+    });
+  }
+
+  void _mostrarDialogoExcluirConta(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => _ExcluirContaDialog(
+        onContaExcluida: () {
+          _limparCacheTelaPerfil();
+          if (mounted) {
+            Navigator.of(context).pushNamedAndRemoveUntil(
+              '/login',
+              (route) => false,
+            );
+          }
+          scaffoldMessengerKey.currentState?.clearSnackBars();
+          scaffoldMessengerKey.currentState?.showSnackBar(
+            const SnackBar(
+              content: Text('Sua conta foi excluída permanentemente.'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        },
+        onSessaoEncerrada: (mensagem) {
+          _limparCacheTelaPerfil();
+          if (mounted) {
+            Navigator.of(context).pushNamedAndRemoveUntil(
+              '/login',
+              (route) => false,
+              arguments: {'mensagemErro': mensagem},
+            );
+          }
+        },
       ),
     );
   }
@@ -1122,6 +1200,290 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ExcluirContaDialog extends StatefulWidget {
+  final VoidCallback onContaExcluida;
+  final void Function(String mensagem) onSessaoEncerrada;
+
+  const _ExcluirContaDialog({
+    required this.onContaExcluida,
+    required this.onSessaoEncerrada,
+  });
+
+  @override
+  State<_ExcluirContaDialog> createState() => _ExcluirContaDialogState();
+}
+
+class _ExcluirContaDialogState extends State<_ExcluirContaDialog> {
+  final TextEditingController _senhaController = TextEditingController();
+  bool _obscurePassword = true;
+  bool _isSubmitting = false;
+  String? _errorMessage;
+
+  bool get _senhaPreenchida => _senhaController.text.trim().isNotEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    _senhaController.addListener(_onSenhaChanged);
+  }
+
+  void _onSenhaChanged() {
+    if (!mounted) return;
+    setState(() {
+      if (_errorMessage != null && _senhaController.text.isNotEmpty) {
+        _errorMessage = null;
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _senhaController.removeListener(_onSenhaChanged);
+    _senhaController.clear();
+    _senhaController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _confirmarExclusao() async {
+    if (_isSubmitting || !_senhaPreenchida) return;
+
+    final senha = _senhaController.text;
+    setState(() {
+      _isSubmitting = true;
+      _errorMessage = null;
+    });
+
+    final result = await AuthService.excluirConta(senha: senha);
+
+    if (!mounted) return;
+
+    if (result['success'] == true) {
+      _senhaController.clear();
+      widget.onContaExcluida();
+      return;
+    }
+
+    if (result['sessaoInvalida'] == true) {
+      _senhaController.clear();
+      final msg = (result['message'] ??
+              'Sua sessão foi encerrada. Faça login novamente.')
+          .toString();
+      widget.onSessaoEncerrada(msg);
+      return;
+    }
+
+    final statusCode = result['statusCode'] as int? ?? 0;
+    if (statusCode == 400 || statusCode == 401) {
+      _senhaController.clear();
+    }
+
+    setState(() {
+      _isSubmitting = false;
+      _errorMessage = (result['message'] ??
+              'Não foi possível concluir a exclusão da conta. Tente novamente.')
+          .toString();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final podeConfirmar = _senhaPreenchida && !_isSubmitting;
+
+    return PopScope(
+      canPop: !_isSubmitting,
+      child: Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryRed.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.warning_amber_rounded,
+                        color: AppColors.primaryRed,
+                        size: 26,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Text(
+                        'Excluir minha conta?',
+                        style: TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryRed.withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppColors.primaryRed.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: const Text(
+                    'Essa ação é permanente. Seus dados pessoais, diagnósticos, conversas, tokens de dispositivo e assinaturas serão removidos/cancelados. A empresa, quando existente, não é apagada automaticamente.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppColors.textPrimary,
+                      height: 1.45,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'Digite sua senha para confirmar.',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _senhaController,
+                  enabled: !_isSubmitting,
+                  obscureText: _obscurePassword,
+                  enableSuggestions: false,
+                  autocorrect: false,
+                  autofillHints: null,
+                  onSubmitted: (_) {
+                    if (podeConfirmar) _confirmarExclusao();
+                  },
+                  decoration: InputDecoration(
+                    hintText: 'Senha atual',
+                    prefixIcon: const Icon(Icons.lock_outline),
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _obscurePassword
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                      ),
+                      onPressed: _isSubmitting
+                          ? null
+                          : () {
+                              setState(
+                                () => _obscurePassword = !_obscurePassword,
+                              );
+                            },
+                    ),
+                  ),
+                ),
+                if (_errorMessage != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryRed.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: AppColors.primaryRed.withValues(alpha: 0.3),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.error_outline,
+                          color: AppColors.primaryRed,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _errorMessage!,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: AppColors.primaryRed,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 24),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: _isSubmitting
+                            ? null
+                            : () {
+                                _senhaController.clear();
+                                Navigator.of(context).pop();
+                              },
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        child: const Text('Cancelar'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: podeConfirmar ? _confirmarExclusao : null,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primaryRed,
+                          disabledBackgroundColor:
+                              AppColors.primaryRed.withValues(alpha: 0.35),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        child: _isSubmitting
+                            ? const SizedBox(
+                                height: 20,
+                                width: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text(
+                                'Excluir conta',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

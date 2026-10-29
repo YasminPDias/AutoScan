@@ -72,27 +72,31 @@ class UserService {
       final hasArquivo = fotoPerfilArquivoBytes != null && fotoPerfilArquivoBytes.isNotEmpty;
 
       if (hasArquivo) {
-        final request = http.MultipartRequest('POST', endpoint)
-          ..headers['Authorization'] = 'Bearer $token'
-          ..fields['nome'] = nome
-          ..fields['sobrenome'] = sobrenome
-          ..fields['email'] = email
-          ..fields['senha'] = senha
-          ..fields['funcao'] = funcao
-          ..fields['telefone'] = telefone;
+        final response = await ApiClient.multipart(
+          '/usuario',
+          token: token,
+          construir: (_) {
+            final request = http.MultipartRequest('POST', endpoint)
+              ..fields['nome'] = nome
+              ..fields['sobrenome'] = sobrenome
+              ..fields['email'] = email
+              ..fields['senha'] = senha
+              ..fields['funcao'] = funcao
+              ..fields['telefone'] = telefone;
 
-        request.files.add(
-          http.MultipartFile.fromBytes(
-            'fotoPerfilArquivo',
-            fotoPerfilArquivoBytes,
-            filename: (fotoPerfilArquivoNome != null && fotoPerfilArquivoNome.trim().isNotEmpty)
-                ? fotoPerfilArquivoNome.trim()
-                : 'perfil.jpg',
-          ),
+            request.files.add(
+              http.MultipartFile.fromBytes(
+                'fotoPerfilArquivo',
+                fotoPerfilArquivoBytes,
+                filename: (fotoPerfilArquivoNome != null &&
+                        fotoPerfilArquivoNome.trim().isNotEmpty)
+                    ? fotoPerfilArquivoNome.trim()
+                    : 'perfil.jpg',
+              ),
+            );
+            return request;
+          },
         );
-
-        final streamed = await request.send();
-        final response = await http.Response.fromStream(streamed);
 
         loggerService.d('UserService.criarUsuario (multipart) → Status: ${response.statusCode}');
 
@@ -155,30 +159,34 @@ class UserService {
       final hasArquivo = fotoPerfilArquivoBytes != null && fotoPerfilArquivoBytes.isNotEmpty;
 
       if (hasArquivo) {
-        final request = http.MultipartRequest('PUT', endpoint)
-          ..headers['Authorization'] = 'Bearer $token'
-          ..fields['nome'] = nome
-          ..fields['sobrenome'] = sobrenome
-          ..fields['email'] = email
-          ..fields['funcao'] = funcao
-          ..fields['telefone'] = telefone;
+        final response = await ApiClient.multipart(
+          '/usuario/$id',
+          token: token,
+          construir: (_) {
+            final request = http.MultipartRequest('PUT', endpoint)
+              ..fields['nome'] = nome
+              ..fields['sobrenome'] = sobrenome
+              ..fields['email'] = email
+              ..fields['funcao'] = funcao
+              ..fields['telefone'] = telefone;
 
-        if (senha != null && senha.isNotEmpty) {
-          request.fields['senha'] = senha;
-        }
+            if (senha != null && senha.isNotEmpty) {
+              request.fields['senha'] = senha;
+            }
 
-        request.files.add(
-          http.MultipartFile.fromBytes(
-            'fotoPerfilArquivo',
-            fotoPerfilArquivoBytes,
-            filename: (fotoPerfilArquivoNome != null && fotoPerfilArquivoNome.trim().isNotEmpty)
-                ? fotoPerfilArquivoNome.trim()
-                : 'perfil.jpg',
-          ),
+            request.files.add(
+              http.MultipartFile.fromBytes(
+                'fotoPerfilArquivo',
+                fotoPerfilArquivoBytes,
+                filename: (fotoPerfilArquivoNome != null &&
+                        fotoPerfilArquivoNome.trim().isNotEmpty)
+                    ? fotoPerfilArquivoNome.trim()
+                    : 'perfil.jpg',
+              ),
+            );
+            return request;
+          },
         );
-
-        final streamed = await request.send();
-        final response = await http.Response.fromStream(streamed);
 
         loggerService.d('UserService.atualizarUsuario (multipart) → Status: ${response.statusCode}');
 
