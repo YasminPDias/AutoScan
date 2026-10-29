@@ -36,7 +36,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   String? _fotoPerfilNome;
   String? _fotoErro;
   final List<String> _funcoes = ['ADMIN', 'ASSISTENTE', 'CLIENTE'];
-  static const int _maxFotoSize = 1048576;
+  static const int _maxFotoSize = 10 * 1024 * 1024; // 10 MB
   static const List<String> _fotoFormatos = ['jpg', 'jpeg', 'png'];
 
   Future<Uint8List> _comprimirImagem(Uint8List imageBytes) async {
@@ -92,7 +92,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
       final int tamanho = arquivo.size;
       if (tamanho > _maxFotoSize) {
-        setState(() => _fotoErro = 'Arquivo muito grande. Máximo 1MB.');
+        setState(() => _fotoErro = 'Arquivo muito grande. Máximo 10MB.');
         return;
       }
 
