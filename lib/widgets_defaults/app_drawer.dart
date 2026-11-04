@@ -287,98 +287,90 @@ class _AppDrawerState extends State<AppDrawer> {
                         },
                       ),
                     ),
-                if (widget.currentRoute == '/chat')
-                  ListTile(
-                    leading: const Icon(Icons.chat_bubble_outline),
-                    title: const Text('Chat'),
-                    selected: true,
-                    onTap: () {
-                      Navigator.pop(context);
-                    },
-                  ),
-                if (_deveExibirAtendimentos) ...[
-                  ValueListenableBuilder<int>(
-                    valueListenable: ChatReadTracker.notifier,
-                    builder: (context, _, __) {
-                      final diagCount = ChatReadTracker.totalDiagnosticoUnread;
-                      final esqCount = ChatReadTracker.totalEsquemaUnread;
+                ValueListenableBuilder<int>(
+                  valueListenable: ChatReadTracker.notifier,
+                  builder: (context, _, __) {
+                    if (!_deveExibirAtendimentos) {
+                      return const SizedBox.shrink();
+                    }
+                    final diagCount = ChatReadTracker.totalDiagnosticoUnread;
+                    final esqCount = ChatReadTracker.totalEsquemaUnread;
 
-                      return Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          ListTile(
-                            leading: const Icon(Icons.support_agent),
-                            title: Row(
-                              children: [
-                                const Text('Atend. Diagnósticos'),
-                                if (diagCount > 0) ...[
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.primaryRed,
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Text(
-                                      '$diagCount',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.white,
-                                      ),
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ListTile(
+                          leading: const Icon(Icons.support_agent),
+                          title: Row(
+                            children: [
+                              const Text('Atend. Diagnósticos'),
+                              if (diagCount > 0) ...[
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primaryRed,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    '$diagCount',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.white,
                                     ),
                                   ),
-                                ],
+                                ),
                               ],
-                            ),
-                            onTap: () {
-                              Navigator.pop(context);
-                              Navigator.pushReplacementNamed(
-                                context,
-                                '/chat-history',
-                                arguments: const {'tipo': 'DIAGNOSTICO'},
-                              );
-                            },
+                            ],
                           ),
-                          ListTile(
-                            leading: const Icon(Icons.electrical_services),
-                            title: Row(
-                              children: [
-                                const Text('Atend. Esquemas'),
-                                if (esqCount > 0) ...[
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.primaryRed,
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Text(
-                                      '$esqCount',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.white,
-                                      ),
+                          onTap: () {
+                            Navigator.pop(context);
+                            Navigator.pushReplacementNamed(
+                              context,
+                              '/chat-history',
+                              arguments: const {'tipo': 'DIAGNOSTICO'},
+                            );
+                          },
+                        ),
+                        ListTile(
+                          leading: const Icon(Icons.electrical_services),
+                          title: Row(
+                            children: [
+                              const Text('Atend. Esquemas'),
+                              if (esqCount > 0) ...[
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primaryRed,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    '$esqCount',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.white,
                                     ),
                                   ),
-                                ],
+                                ),
                               ],
-                            ),
-                            onTap: () {
-                              Navigator.pop(context);
-                              Navigator.pushReplacementNamed(
-                                context,
-                                '/chat-history',
-                                arguments: const {'tipo': 'ESQUEMA_ELETRICO'},
-                              );
-                            },
+                            ],
                           ),
-                        ],
-                      );
-                    },
-                  ),
-                ],
+                          onTap: () {
+                            Navigator.pop(context);
+                            Navigator.pushReplacementNamed(
+                              context,
+                              '/chat-history',
+                              arguments: const {'tipo': 'ESQUEMA_ELETRICO'},
+                            );
+                          },
+                        ),
+                      ],
+                    );
+                  },
+                ),
                 if (_isEmpresaAdmin)
                   ListTile(
                     leading: const Icon(Icons.business),

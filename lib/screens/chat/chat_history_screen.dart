@@ -54,6 +54,8 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
   void initState() {
     super.initState();
     socketService.onConversaAtualizada = _aoAtualizarConversa;
+    socketService.onNovoChamado = _aoNovoChamado;
+    socketService.onChamadoDisponivel = _aoNovoChamado;
   }
 
   @override
@@ -77,26 +79,22 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
     if (socketService.onConversaAtualizada == _aoAtualizarConversa) {
       socketService.onConversaAtualizada = null;
     }
+    if (socketService.onNovoChamado == _aoNovoChamado) {
+      socketService.onNovoChamado = null;
+    }
+    if (socketService.onChamadoDisponivel == _aoNovoChamado) {
+      socketService.onChamadoDisponivel = null;
+    }
     super.dispose();
   }
 
+  void _aoNovoChamado(Map<String, dynamic> data) {
+    if (!mounted) return;
+    _carregarConversas(pagina: _paginaAtual);
+  }
+
   bool _temMensagemNaoLida(ConversaModel conv) {
-    if (ChatReadTracker.foiLidaNaSessao(conv.id)) return false;
-
-    final ultima = conv.ultimaMensagem;
-    if (ultima == null) return false;
-
-    // Se a última mensagem tem readAt preenchido, ela já foi visualizada!
-    // Não pode de forma alguma exibir "Nova mensagem" nem a bolinha vermelha.
-    if (ultima.readAt != null) return false;
-
-    // Se a última mensagem foi enviada pelo próprio usuário logado,
-    // não é uma mensagem não lida para ele.
-    if (_myUserId != null && _myUserId!.isNotEmpty && ultima.remetenteId == _myUserId) {
-      return false;
-    }
-
-    return true;
+    return ChatReadTracker.temMensagemNaoLida(conv, _myUserId);
   }
 
   void _aoAtualizarConversa(Map<String, dynamic> data) {
@@ -115,6 +113,11 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
             readAtRaw.toString() != 'null')
         ? DateFormatter.parseApiDate(readAtRaw)
         : null;
+
+    if (!_todasConversas.any((c) => c.id == conversaId)) {
+      _carregarConversas(pagina: _paginaAtual);
+      return;
+    }
 
     setState(() {
       _todasConversas = _todasConversas.map((conv) {
@@ -196,12 +199,6 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
         final matchTipo = c.tipo == _tipoFila;
         return matchTipo && s != 'ENCERRADA' && s != 'CONCLUIDA' && s != 'FECHADA';
       }).toList();
-
-      final naoLidasResult = await ChatService.buscarNaoLidas(token: token);
-      if (naoLidasResult['success'] == true && mounted) {
-        ChatReadTracker.popularDoBackend(
-            (naoLidasResult['data'] as List).cast<Map<String, dynamic>>());
-      }
 
       final activeIds = lista.map((c) => c.id).toSet();
       ChatReadTracker.manterApenasPorTipo(activeIds, _tipoFila);

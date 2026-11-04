@@ -171,12 +171,7 @@ class SocketService {
       loggerService.i('novoChamado recebido');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
-        final conversaId = map['conversaId']?.toString();
-        final tipo = map['tipo']?.toString();
-        if (conversaId != null && conversaId.isNotEmpty) {
-          if (tipo != null) ChatReadTracker.registrarTipo(conversaId, tipo);
-          ChatReadTracker.incrementar(conversaId);
-        }
+        _sincronizarTrackerComApi();
         onNovoChamado?.call(map);
       }
     });
@@ -184,12 +179,7 @@ class SocketService {
       loggerService.i('chamadoDisponivel recebido');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
-        final conversaId = map['conversaId']?.toString();
-        final tipo = map['tipo']?.toString();
-        if (conversaId != null && conversaId.isNotEmpty) {
-          if (tipo != null) ChatReadTracker.registrarTipo(conversaId, tipo);
-          ChatReadTracker.incrementar(conversaId);
-        }
+        _sincronizarTrackerComApi();
         onChamadoDisponivel?.call(map);
       }
     });
@@ -198,8 +188,60 @@ class SocketService {
       if (data is Map) onConversaReivindicada?.call(Map<String, dynamic>.from(data));
     });
     _socket!.on('conversaAtualizada', (data) {
-      if (data is Map) onConversaAtualizada?.call(Map<String, dynamic>.from(data));
+      if (data is Map) {
+        final map = Map<String, dynamic>.from(data);
+        _atualizarTrackerDeEvento(map);
+        onConversaAtualizada?.call(map);
+      }
     });
+  }
+
+  void _sincronizarTrackerComApi() {
+    final tk = AuthStorage.getTokenSync() ?? _token;
+    if (tk != null && tk.isNotEmpty) {
+      ChatReadTracker.carregarDaApi(tk);
+    }
+  }
+
+  void _atualizarTrackerDeEvento(Map<String, dynamic> map) {
+    final conversaMap = map['conversa'] is Map ? map['conversa'] as Map : null;
+    final conversaId =
+        (map['conversaId'] ?? map['id'] ?? map['_id'] ?? conversaMap?['id'])
+            ?.toString();
+    if (conversaId == null || conversaId.isEmpty) return;
+
+    // Se a conversa ainda não pertence à lista conhecida do atendente/usuário,
+    // sincroniza com a API antes de exibir badge (evita marcar chamados não reivindicados).
+    if (!ChatReadTracker.temConversaRegistrada(conversaId)) {
+      _sincronizarTrackerComApi();
+      return;
+    }
+
+    var tipo = (map['tipo'] ?? conversaMap?['tipo'])?.toString();
+    if (tipo == 'DIAGNOSTICO' || tipo == 'ESQUEMA_ELETRICO') {
+      ChatReadTracker.registrarTipo(conversaId, tipo!);
+    }
+
+    final remetenteId =
+        (map['remetenteId'] ?? map['usuarioId'] ?? map['userId'])?.toString();
+    if (remetenteId == null || remetenteId.isEmpty) {
+      _sincronizarTrackerComApi();
+      return;
+    }
+
+    final readAtRaw = map['readAt'];
+    final temReadAt = readAtRaw != null &&
+        readAtRaw.toString().trim().isNotEmpty &&
+        readAtRaw.toString() != 'null';
+    final myUserId = AuthStorage.getUserIdSync();
+    final isMeuEnvio =
+        myUserId != null && myUserId.isNotEmpty && remetenteId == myUserId;
+
+    if (!temReadAt && !isMeuEnvio) {
+      ChatReadTracker.incrementar(conversaId);
+    } else {
+      ChatReadTracker.markRead(conversaId);
+    }
   }
 
   void desconectar() {

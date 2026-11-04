@@ -233,19 +233,13 @@ class _AppSidebarState extends State<AppSidebar> {
                         route: '/minhas-solicitacoes',
                       ),
                     ),
-                if (widget.currentRoute == '/chat')
-                  _buildNavItem(
-                    context,
-                    icon: Icons.chat_outlined,
-                    activeIcon: Icons.chat,
-                    label: 'Chat',
-                    route: '/chat',
-                  ),
-                if (_deveExibirAtendimentos)
-                  ValueListenableBuilder<int>(
-                    valueListenable: ChatReadTracker.notifier,
-                    builder: (context, _, __) {
-                      final args = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
+                ValueListenableBuilder<int>(
+                  valueListenable: ChatReadTracker.notifier,
+                  builder: (context, _, __) {
+                    if (!_deveExibirAtendimentos) {
+                      return const SizedBox.shrink();
+                    }
+                    final args = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
                       final tipoArg = args?['tipo']?.toString();
                       final isHistory = widget.currentRoute == '/chat-history';
                       final isDiagAtendimento = isHistory && tipoArg != 'ESQUEMA_ELETRICO';

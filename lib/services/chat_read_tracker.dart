@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'chat_service.dart';
-import 'esquema_service.dart';
 import 'auth_storage.dart';
 import '../models/conversa_model.dart';
 
@@ -38,6 +37,13 @@ class ChatReadTracker {
   static void setMeusAtendimentosCount(int count) {
     _meusAtendimentosCount = count;
     _notificar();
+  }
+
+  static void garantirMeusAtendimentosAtivo() {
+    if (_meusAtendimentosCount <= 0) {
+      _meusAtendimentosCount = 1;
+      _notificar();
+    }
   }
 
   static void limpar() {
@@ -86,67 +92,80 @@ class ChatReadTracker {
   }
 
   /// Escuta esse notifier pra reconstruir automaticamente quando o badge muda.
-  /// Valor = total de conversas com pelo menos uma mensagem não lida.
   static final ValueNotifier<int> notifier = ValueNotifier<int>(0);
 
   static void _notificar() {
-    notifier.value = totalUnread;
+    notifier.value++;
   }
 
-  /// Busca as mensagens/conversas não lidas da API (GET /conversas/nao-lidas)
-  /// e atualiza o badge automaticamente.
+  static bool temConversaRegistrada(String conversaId) =>
+      _conversaTipos.containsKey(conversaId);
+
+  /// Regra única de verdade (compartilhada entre o badge da Sidebar/Drawer e a
+  /// lista de `ChatHistoryScreen`) para decidir se uma conversa possui
+  /// mensagem não lida.
+  static bool temMensagemNaoLida(ConversaModel conv, String? myUserId) {
+    final s = conv.status?.trim().toUpperCase() ?? '';
+    if (s == 'ENCERRADA' || s == 'CONCLUIDA' || s == 'FECHADA') return false;
+    if (foiLidaNaSessao(conv.id)) return false;
+    if (_conversaAbertaId == conv.id) return false;
+
+    final ultima = conv.ultimaMensagem;
+    if (ultima == null) return false;
+    if (ultima.readAt != null) return false;
+    if (myUserId != null &&
+        myUserId.isNotEmpty &&
+        ultima.remetenteId == myUserId) {
+      return false;
+    }
+    return true;
+  }
+
+  /// Busca as conversas ativas do usuário (`GET /conversas/atendente/me`) e
+  /// calcula os badges usando exatamente a mesma regra da `ChatHistoryScreen`,
+  /// evitando notificações fantasmas de conversas encerradas ou sem mensagem.
   static Future<void> carregarDaApi(String token) async {
     try {
-      final convsRes = await ChatService.buscarMinhasConversas(token: token, pagina: 1, porPagina: 50);
-      if (convsRes['success'] == true && convsRes['data'] is List) {
-        final lista = convsRes['data'] as List;
-        registrarTipos(lista);
-        final ativas = lista.where((c) {
-          final status = c is Map
-              ? (c['status']?.toString() ?? '')
-              : (c.status?.toString() ?? '');
-          final statusUpper = status.toUpperCase();
-          return statusUpper != 'ENCERRADA' && statusUpper != 'FECHADA' && statusUpper != 'CONCLUIDA';
-        }).length;
-        setMeusAtendimentosCount(ativas);
-      }
-
-      final esqDispRes = await ChatService.buscarConversasDisponiveis(token: token, tipo: 'ESQUEMA_ELETRICO', pagina: 1, porPagina: 50);
-      if (esqDispRes['success'] == true && esqDispRes['data'] is List) {
-        registrarTipos(esqDispRes['data'] as List);
-      }
-
-      final esqMinhasRes = await EsquemaService.listarMinhas(token: token, pagina: 1, porPagina: 50);
-      if (esqMinhasRes['success'] == true && esqMinhasRes['data'] is List) {
-        registrarTipos(esqMinhasRes['data'] as List);
-      }
-
-      final res = await ChatService.buscarNaoLidas(token: token);
-      if (res['success'] == true && res['data'] is List) {
-        final list = (res['data'] as List)
-            .map((e) => e is Map<String, dynamic> ? e : Map<String, dynamic>.from(e as Map))
-            .toList();
-        popularDoBackend(list);
-      }
-
-      // Reconcilia com as mensagens reais: se a última mensagem tem readAt ou foi enviada pelo próprio usuário, não é não lida
       final myUserId = await AuthStorage.getUserId();
-      if (convsRes['success'] == true && convsRes['data'] is List) {
-        for (final c in (convsRes['data'] as List)) {
-          final id = c is ConversaModel ? c.id : (c is Map ? c['id']?.toString() : null);
-          if (id == null) continue;
-          final ultima = c is ConversaModel
-              ? c.ultimaMensagem
-              : (c is Map && c['ultimaMensagem'] is Map
-                  ? UltimaMensagem.fromJson(c['ultimaMensagem'] as Map<String, dynamic>)
-                  : null);
-          if (ultima != null) {
-            if (ultima.readAt != null || (myUserId != null && myUserId.isNotEmpty && ultima.remetenteId == myUserId)) {
-              markRead(id);
-            }
-          }
+      final todas = <ConversaModel>[];
+      int pagina = 1;
+      int totalPaginas = 1;
+
+      do {
+        final convsRes = await ChatService.buscarMinhasConversas(
+          token: token,
+          pagina: pagina,
+          porPagina: 50,
+        );
+        if (convsRes['success'] != true || convsRes['data'] is! List) break;
+        final dados = (convsRes['data'] as List).whereType<ConversaModel>().toList();
+        todas.addAll(dados);
+        totalPaginas = (convsRes['totalPaginas'] as int?) ?? 1;
+        if (dados.isEmpty) break;
+        pagina++;
+      } while (pagina <= totalPaginas && pagina <= 10);
+
+      registrarTipos(todas);
+
+      final ativas = todas.where((c) {
+        final s = c.status?.trim().toUpperCase() ?? '';
+        return s != 'ENCERRADA' && s != 'FECHADA' && s != 'CONCLUIDA';
+      }).toList();
+
+      _meusAtendimentosCount = ativas.length;
+
+      final novosNaoLidos = <String, int>{};
+      for (final conv in ativas) {
+        if (temMensagemNaoLida(conv, myUserId)) {
+          novosNaoLidos[conv.id] = 1;
         }
       }
+
+      _lidasNaSessao.removeWhere((id) => !ativas.any((c) => c.id == id));
+      _naoLidas
+        ..clear()
+        ..addAll(novosNaoLidos);
+      _notificar();
     } catch (_) {}
   }
 

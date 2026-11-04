@@ -113,7 +113,9 @@ class AuthStorage {
 
   static Future<String?> getUserName() async => _get('user_name') as String?;
   static Future<String?> getUserEmail() async => _get('user_email') as String?;
-  static Future<String?> getUserId() async {
+  static Future<String?> getUserId() async => getUserIdSync();
+
+  static String? getUserIdSync() {
     final payload = _getJwtPayload();
     if (payload != null && payload['sub'] != null) {
       return payload['sub'].toString();
