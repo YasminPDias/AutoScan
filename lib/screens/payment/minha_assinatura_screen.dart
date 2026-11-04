@@ -399,10 +399,20 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
   }
 
   Future<void> _abrir(String url) async {
-    final uri = Uri.parse(url);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    }
+    try {
+      final uri = Uri.parse(url);
+      if (await canLaunchUrl(uri)) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+        return;
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Não foi possível abrir o link da fatura/boleto.'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   // ─────────────────────────── Helpers ───────────────────────────

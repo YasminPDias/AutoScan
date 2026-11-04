@@ -1,12 +1,14 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
-import 'package:image/image.dart' as img;
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'dart:convert';
 import '../../theme/app_colors.dart';
 import '../../layouts/desktop_layout.dart';
 import '../../utils/responsive.dart';
+import '../../utils/api_error_helper.dart';
 import '../../services/auth_storage.dart';
 import '../../services/auth_service.dart';
 import '../../services/api_config.dart';
@@ -161,18 +163,27 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             return;
           }
 
-          // Comprimir imagem se necessário
-          final image = img.decodeImage(bytes);
-          if (image != null) {
-            final resized = img.copyResize(image, width: 300, height: 300);
-            final compressed = img.encodeJpg(resized, quality: 80);
-
-            if (mounted) {
-              setState(() {
-                _newProfilePhotoBytes = Uint8List.fromList(compressed);
-                _newProfilePhotoPath = pickedFile.name;
-              });
+          // Comprimir imagem nativamente sem travar a UI thread
+          Uint8List compressedBytes = bytes;
+          if (!kIsWeb) {
+            try {
+              compressedBytes = await FlutterImageCompress.compressWithList(
+                bytes,
+                minWidth: 512,
+                minHeight: 512,
+                quality: 80,
+                format: CompressFormat.jpeg,
+              );
+            } catch (_) {
+              compressedBytes = bytes;
             }
+          }
+
+          if (mounted) {
+            setState(() {
+              _newProfilePhotoBytes = compressedBytes;
+              _newProfilePhotoPath = pickedFile.name;
+            });
           }
         }
       }
@@ -180,7 +191,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       loggerService.e('Erro ao selecionar foto: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erro ao selecionar foto: $e')),
+          const SnackBar(
+            content: Text('Não foi possível processar a foto selecionada.'),
+          ),
         );
       }
     }
@@ -231,7 +244,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       loggerService.e('Erro ao atualizar perfil: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erro ao atualizar perfil: $e')),
+          SnackBar(content: Text(ApiErrorHelper.formatarErroRede(e))),
         );
       }
     } finally {

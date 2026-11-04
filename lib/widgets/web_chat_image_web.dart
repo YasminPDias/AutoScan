@@ -9,10 +9,15 @@ import 'package:flutter/material.dart';
 final Set<String> _registeredChatImageFactories = <String>{};
 final Set<String> _failedChatImageUrls = <String>{};
 final Set<String> _loadedChatImageUrls = <String>{};
+final Map<String, int> _retryCountByUrl = <String, int>{};
 final Map<String, VoidCallback> _chatImageTapListeners = <String, VoidCallback>{};
 
 void resetFailedWebChatImage(String url) {
-  _failedChatImageUrls.remove(url.trim());
+  final normalized = url.trim();
+  if (normalized.isEmpty) return;
+  _failedChatImageUrls.remove(normalized);
+  _loadedChatImageUrls.remove(normalized);
+  _retryCountByUrl[normalized] = (_retryCountByUrl[normalized] ?? 0) + 1;
 }
 
 Widget buildWebChatImage({
@@ -72,7 +77,8 @@ class _WebChatImageWidgetState extends State<_WebChatImageWidget> {
 
   String _buildViewType(String url, BoxFit fit) {
     final encoded = base64Url.encode(utf8.encode(url)).replaceAll('=', '');
-    return 'chat-media-img-${fit.name}-$encoded';
+    final retry = _retryCountByUrl[url] ?? 0;
+    return 'chat-media-img-${fit.name}-r$retry-$encoded';
   }
 
   @override

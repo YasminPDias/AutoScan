@@ -17,6 +17,7 @@ class EmpresaFuncionariosScreen extends StatefulWidget {
 class _EmpresaFuncionariosScreenState extends State<EmpresaFuncionariosScreen> {
   List<Map<String, dynamic>> _membros = [];
   bool _isLoading = true;
+  bool _iniciado = false;
   String? _empresaId;
   String? _empresaNome;
   String? _errorMessage;
@@ -24,6 +25,8 @@ class _EmpresaFuncionariosScreenState extends State<EmpresaFuncionariosScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (_iniciado) return;
+    _iniciado = true;
     final args = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
     _empresaId = args?['empresaId']?.toString();
     _empresaNome = args?['empresaNome']?.toString();
@@ -44,7 +47,13 @@ class _EmpresaFuncionariosScreenState extends State<EmpresaFuncionariosScreen> {
       if (!mounted) return;
 
       if (minhaEmpresaRes['semEmpresa'] == true) {
-        Navigator.pushReplacementNamed(context, '/empresa/criar');
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Escolha um plano empresarial para cadastrar sua empresa.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        Navigator.pushReplacementNamed(context, '/plans');
         return;
       } else if (minhaEmpresaRes['success'] == true && minhaEmpresaRes['data'] != null) {
         final data = minhaEmpresaRes['data'];
@@ -420,7 +429,10 @@ class _ModalAdicionarFuncionarioState extends State<_ModalAdicionarFuncionario> 
 
     setState(() => _isLoading = true);
     final token = await AuthStorage.getToken();
-    if (token == null) return;
+    if (token == null) {
+      if (mounted) setState(() => _isLoading = false);
+      return;
+    }
 
     final result = await EmpresaService.adicionarFuncionario(
       token: token,

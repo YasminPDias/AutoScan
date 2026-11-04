@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:autex/services/empresa/utils/cnpj_validator.dart';
 
+import '../../utils/api_error_helper.dart';
 import '../api_client.dart';
 import '../logger_service.dart';
 
@@ -53,7 +54,7 @@ class EmpresaService {
       };
     } catch (e) {
       loggerService.e('criarEmpresa erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -76,7 +77,7 @@ class EmpresaService {
       return {'success': false, 'message': _extractError(response.body)};
     } catch (e) {
       loggerService.e('ativarTeste erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -97,7 +98,7 @@ class EmpresaService {
       return {'success': false, 'message': _extractError(response.body)};
     } catch (e) {
       loggerService.e('buscarMinhaEmpresa erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -118,7 +119,7 @@ class EmpresaService {
       return {'success': false, 'message': _extractError(response.body)};
     } catch (e) {
       loggerService.e('buscarPendente erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -142,7 +143,7 @@ class EmpresaService {
       return {'success': false, 'message': _extractError(response.body)};
     } catch (e) {
       loggerService.e('buscarSuspensa erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -170,7 +171,7 @@ class EmpresaService {
       return {'success': false, 'message': _extractError(response.body)};
     } catch (e) {
       loggerService.e('listarTodasEmpresas erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -196,7 +197,7 @@ class EmpresaService {
       return {'success': false, 'message': _extractError(response.body)};
     } catch (e) {
       loggerService.e('listarMembros erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -232,7 +233,7 @@ class EmpresaService {
       return {'success': false, 'message': _extractError(response.body)};
     } catch (e) {
       loggerService.e('adicionarFuncionario erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -275,16 +276,15 @@ class EmpresaService {
       return {'success': false, 'message': _extractError(response.body)};
     } catch (e) {
       loggerService.e('alterarPapelFuncionario erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
-  static String _extractError(String body) {
-    try {
-      final json = jsonDecode(body);
-      return json['message']?.toString() ?? 'Erro desconhecido';
-    } catch (_) {
-      return body.isNotEmpty ? body : 'Erro desconhecido';
-    }
+  static String _extractError(String body, [int statusCode = 500]) {
+    return ApiErrorHelper.extrairMensagemServidor(
+      body,
+      statusCode,
+      padrao: 'Não foi possível concluir a operação.',
+    );
   }
 }

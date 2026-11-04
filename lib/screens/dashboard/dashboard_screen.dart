@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../theme/app_colors.dart';
 import '../../layouts/desktop_layout.dart';
 import '../../utils/responsive.dart';
+import '../../utils/api_error_helper.dart';
 import '../../services/auth_storage.dart';
 import '../../services/diagnostic_service.dart';
 import '../../services/dashboard_service.dart';
@@ -38,6 +39,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   int _paginaCasos = 1;
   int _totalPaginasCasos = 1;
   static const int _porPaginaCasos = 10;
+  final Set<String> _reivindicandoIds = <String>{};
 
   Map<String, int> _porDia = {};
 
@@ -236,64 +238,89 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _assumirEAbirChat(Map<String, dynamic> item) async {
-    final token = await AuthStorage.getToken();
-    if (token == null || token.isEmpty) return;
-
     final diagnosticoId = item['id']?.toString() ?? item['_id']?.toString();
+    final chaveLock = diagnosticoId ?? item.hashCode.toString();
+    if (_reivindicandoIds.contains(chaveLock)) return;
+    _reivindicandoIds.add(chaveLock);
 
-    String? conversaId = () {
-      final c = item['conversa'];
-      if (c is Map) return (c['id'] ?? c['_id'])?.toString();
-      if (c is String && c.isNotEmpty) return c;
-      return (item['conversaId'] ?? item['conversa_id'])?.toString();
-    }();
+    try {
+      final token = await AuthStorage.getToken();
+      if (token == null || token.isEmpty) return;
 
-    if ((conversaId == null || conversaId.isEmpty) && diagnosticoId != null) {
-      final res = await ChatService.buscarConversaPorDiagnosticoId(token: token, diagnosticoId: diagnosticoId);
-      if (res['success'] == true && res['data'] != null) {
-        final data = res['data'];
-        if (data is Map) conversaId = (data['id'] ?? data['_id'])?.toString();
-        if (data is List && data.isNotEmpty && data.first is Map) {
-          conversaId = (data.first['id'] ?? data.first['_id'])?.toString();
+      String? conversaId = () {
+        final c = item['conversa'];
+        if (c is Map) return (c['id'] ?? c['_id'])?.toString();
+        if (c is String && c.isNotEmpty) return c;
+        return (item['conversaId'] ?? item['conversa_id'])?.toString();
+      }();
+
+      if ((conversaId == null || conversaId.isEmpty) && diagnosticoId != null) {
+        final res = await ChatService.buscarConversaPorDiagnosticoId(
+          token: token,
+          diagnosticoId: diagnosticoId,
+        );
+        if (res['success'] == true && res['data'] != null) {
+          final data = res['data'];
+          if (data is Map) conversaId = (data['id'] ?? data['_id'])?.toString();
+          if (data is List && data.isNotEmpty && data.first is Map) {
+            conversaId = (data.first['id'] ?? data.first['_id'])?.toString();
+          }
         }
       }
-    }
 
-    if ((conversaId == null || conversaId.isEmpty) && diagnosticoId != null) {
-      final createRes = await ChatService.criarConversa(token: token, aiDiagnosticoId: diagnosticoId);
-      if (createRes['success'] == true && createRes['data'] is Map) {
-        conversaId = (createRes['data'] as Map)['id']?.toString();
+      if ((conversaId == null || conversaId.isEmpty) && diagnosticoId != null) {
+        final createRes = await ChatService.criarConversa(
+          token: token,
+          aiDiagnosticoId: diagnosticoId,
+        );
+        if (createRes['success'] == true && createRes['data'] is Map) {
+          conversaId = (createRes['data'] as Map)['id']?.toString();
+        }
       }
-    }
 
-    if (conversaId == null || conversaId.isEmpty) {
+      if (conversaId == null || conversaId.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Não foi possível identificar a conversa deste chamado.'),
+            backgroundColor: AppColors.primaryRed,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+
+      final result = await ChatService.reivindicarConversa(
+        token: token,
+        conversaId: conversaId,
+      );
+      if (!mounted) return;
+
+      if (result['success'] == true) {
+        _carregar();
+        await Navigator.pushNamed(context, '/chat', arguments: {'conversaId': conversaId});
+        if (mounted) _carregar();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(result['message']?.toString() ?? 'Erro ao assumir conversa.'),
+            backgroundColor: AppColors.primaryRed,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        _carregar();
+      }
+    } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Não foi possível identificar a conversa deste chamado.'),
-          backgroundColor: AppColors.primaryRed,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
-    }
-
-    final result = await ChatService.reivindicarConversa(token: token, conversaId: conversaId);
-    if (!mounted) return;
-
-    if (result['success'] == true) {
-      _carregar();
-      await Navigator.pushNamed(context, '/chat', arguments: {'conversaId': conversaId});
-      _carregar();
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(result['message']?.toString() ?? 'Erro ao assumir conversa.'),
+          content: Text(ApiErrorHelper.formatarErroRede(e)),
           backgroundColor: AppColors.primaryRed,
           behavior: SnackBarBehavior.floating,
         ),
       );
-      _carregar();
+    } finally {
+      _reivindicandoIds.remove(chaveLock);
     }
   }
 

@@ -300,6 +300,7 @@ class TrocaPlanoFlow {
   }) async {
     CardFieldInputDetails? card;
     var enviando = false;
+    String? erroModal;
 
     final ok = await showModalBottomSheet<bool>(
       context: context,
@@ -326,21 +327,41 @@ class TrocaPlanoFlow {
               if (kIsWeb)
                 WebPaymentElement(
                   clientSecret: clientSecret,
-                  onCardChanged: (d) => setSheet(() => card = d),
+                  onCardChanged: (d) => setSheet(() {
+                    card = d;
+                    erroModal = null;
+                  }),
                 )
               else
                 SizedBox(
                   height: 80,
                   child: CardField(
                     enablePostalCode: false,
-                    onCardChanged: (d) => setSheet(() => card = d),
+                    onCardChanged: (d) => setSheet(() {
+                      card = d;
+                      erroModal = null;
+                    }),
                   ),
                 ),
+              if (erroModal != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  erroModal!,
+                  style: const TextStyle(
+                    color: AppColors.primaryRed,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
               const SizedBox(height: 20),
               ElevatedButton(
                 onPressed: (card?.complete ?? false) && !enviando
                     ? () async {
-                        setSheet(() => enviando = true);
+                        setSheet(() {
+                          enviando = true;
+                          erroModal = null;
+                        });
                         try {
                           if (kIsWeb) {
                             await confirmWebSetupIntent(clientSecret: clientSecret);
@@ -353,9 +374,18 @@ class TrocaPlanoFlow {
                             );
                           }
                           if (ctx.mounted) Navigator.pop(ctx, true);
+                        } on StripeException catch (e) {
+                          setSheet(() {
+                            enviando = false;
+                            erroModal = e.error.localizedMessage ??
+                                'Não foi possível validar o cartão. Verifique os dados.';
+                          });
                         } catch (_) {
-                          setSheet(() => enviando = false);
-                          if (ctx.mounted) Navigator.pop(ctx, false);
+                          setSheet(() {
+                            enviando = false;
+                            erroModal =
+                                'Não foi possível processar o cartão. Tente novamente.';
+                          });
                         }
                       }
                     : null,

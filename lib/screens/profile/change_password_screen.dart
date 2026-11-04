@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../theme/app_colors.dart';
 import '../../layouts/desktop_layout.dart';
 import '../../utils/responsive.dart';
+import '../../utils/api_error_helper.dart';
 import '../../services/auth_storage.dart';
 import '../../services/auth_service.dart';
 import '../../services/logger_service.dart';
@@ -78,7 +79,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Erro ao alterar senha: $e'),
+            content: Text(ApiErrorHelper.formatarErroRede(e)),
             backgroundColor: AppColors.primaryRed,
           ),
         );

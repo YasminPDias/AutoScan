@@ -24,6 +24,12 @@ class ApiClient {
   static final _navigatorKey = navigatorKey; // vem do push_service.dart
   static _OperacaoRefresh? _refreshEmAndamento;
 
+  /// Timeout padrão para requisições HTTP regulares.
+  static const Duration defaultTimeout = Duration(seconds: 25);
+
+  /// Timeout estendido para uploads de mídia e operações pesadas (ex.: IA).
+  static const Duration longTimeout = Duration(seconds: 60);
+
   /// Cancela referências a operações de refresh pendentes (ex.: ao encerrar ou excluir a conta).
   static void cancelarOperacoesPendentes() {
     _refreshEmAndamento = null;
@@ -45,11 +51,14 @@ class ApiClient {
     String path, {
     required String token,
     Map<String, String>? extraHeaders,
+    Duration? timeout,
   }) async {
     return _executarComRetry(
       path: path,
       token: token,
-      executar: (tk) => http.get(_uri(path), headers: _headers(tk, extraHeaders)),
+      executar: (tk) => http
+          .get(_uri(path), headers: _headers(tk, extraHeaders))
+          .timeout(timeout ?? defaultTimeout),
     );
   }
 
@@ -60,15 +69,18 @@ class ApiClient {
     required String token,
     Map<String, dynamic>? body,
     Map<String, String>? extraHeaders,
+    Duration? timeout,
   }) async {
     return _executarComRetry(
       path: path,
       token: token,
-      executar: (tk) => http.post(
-        _uri(path),
-        headers: _headers(tk, extraHeaders),
-        body: body != null ? jsonEncode(body) : null,
-      ),
+      executar: (tk) => http
+          .post(
+            _uri(path),
+            headers: _headers(tk, extraHeaders),
+            body: body != null ? jsonEncode(body) : null,
+          )
+          .timeout(timeout ?? defaultTimeout),
     );
   }
 
@@ -79,15 +91,18 @@ class ApiClient {
     required String token,
     Map<String, dynamic>? body,
     Map<String, String>? extraHeaders,
+    Duration? timeout,
   }) async {
     return _executarComRetry(
       path: path,
       token: token,
-      executar: (tk) => http.put(
-        _uri(path),
-        headers: _headers(tk, extraHeaders),
-        body: body != null ? jsonEncode(body) : null,
-      ),
+      executar: (tk) => http
+          .put(
+            _uri(path),
+            headers: _headers(tk, extraHeaders),
+            body: body != null ? jsonEncode(body) : null,
+          )
+          .timeout(timeout ?? defaultTimeout),
     );
   }
 
@@ -98,15 +113,18 @@ class ApiClient {
     required String token,
     Map<String, dynamic>? body,
     Map<String, String>? extraHeaders,
+    Duration? timeout,
   }) async {
     return _executarComRetry(
       path: path,
       token: token,
-      executar: (tk) => http.patch(
-        _uri(path),
-        headers: _headers(tk, extraHeaders),
-        body: body != null ? jsonEncode(body) : null,
-      ),
+      executar: (tk) => http
+          .patch(
+            _uri(path),
+            headers: _headers(tk, extraHeaders),
+            body: body != null ? jsonEncode(body) : null,
+          )
+          .timeout(timeout ?? defaultTimeout),
     );
   }
 
@@ -117,15 +135,18 @@ class ApiClient {
     required String token,
     Map<String, dynamic>? body,
     Map<String, String>? extraHeaders,
+    Duration? timeout,
   }) async {
     return _executarComRetry(
       path: path,
       token: token,
-      executar: (tk) => http.delete(
-        _uri(path),
-        headers: _headers(tk, extraHeaders),
-        body: body != null ? jsonEncode(body) : null,
-      ),
+      executar: (tk) => http
+          .delete(
+            _uri(path),
+            headers: _headers(tk, extraHeaders),
+            body: body != null ? jsonEncode(body) : null,
+          )
+          .timeout(timeout ?? defaultTimeout),
     );
   }
 
@@ -138,6 +159,7 @@ class ApiClient {
     String path, {
     required String token,
     required FutureOr<http.MultipartRequest> Function(String tk) construir,
+    Duration? timeout,
   }) async {
     return _executarComRetry(
       path: path,
@@ -145,8 +167,8 @@ class ApiClient {
       executar: (tk) async {
         final request = await construir(tk);
         request.headers['Authorization'] = 'Bearer $tk';
-        final streamed = await request.send();
-        return http.Response.fromStream(streamed);
+        final streamed = await request.send().timeout(timeout ?? longTimeout);
+        return http.Response.fromStream(streamed).timeout(timeout ?? longTimeout);
       },
     );
   }

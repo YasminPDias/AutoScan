@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../theme/app_colors.dart';
 import '../../layouts/desktop_layout.dart';
 import '../../utils/responsive.dart';
+import '../../utils/api_error_helper.dart';
 import '../../services/diagnostic_service.dart';
 import '../../services/auth_storage.dart';
 import '../../utils/date_formatter.dart';
@@ -63,11 +64,42 @@ class _DiagnosticResultScreenState extends State<DiagnosticResultScreen> {
     final data = _data;
 
     if (data == null) {
-      return const DesktopLayout(
+      return DesktopLayout(
         currentRoute: '/diagnostic-result',
         title: '',
         showAppBar: false,
-        child: Center(child: Text('Nenhum dado disponível.')),
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.find_in_page_outlined,
+                  size: 48,
+                  color: AppColors.textSecondary,
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Os dados deste diagnóstico não estão mais em memória.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  onPressed: () =>
+                      Navigator.pushReplacementNamed(context, '/history'),
+                  icon: const Icon(Icons.history),
+                  label: const Text('Ir para o Histórico'),
+                ),
+              ],
+            ),
+          ),
+        ),
       );
     }
 
@@ -793,7 +825,7 @@ class _DiagnosticResultScreenState extends State<DiagnosticResultScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Erro: $e'),
+          content: Text(ApiErrorHelper.formatarErroRede(e)),
           backgroundColor: AppColors.statusUrgent,
         ),
       );

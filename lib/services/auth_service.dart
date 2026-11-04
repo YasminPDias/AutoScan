@@ -9,6 +9,7 @@ import 'logger_service.dart';
 import 'push_service.dart';
 import 'socket_service.dart';
 import 'chat_read_tracker.dart';
+import '../utils/api_error_helper.dart';
 
 class AuthService {
   static String _pickString(Map<String, dynamic> source, List<String> keys) {
@@ -27,11 +28,13 @@ class AuthService {
   }) async {
     loggerService.d('Iniciando login para email: $email');
 
-    final response = await http.post(
-      Uri.parse('${ApiConfig.baseUrl}/auth/login'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'email': email, 'senha': senha}),
-    );
+    final response = await http
+        .post(
+          Uri.parse('${ApiConfig.baseUrl}/auth/login'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'email': email, 'senha': senha}),
+        )
+        .timeout(ApiClient.defaultTimeout);
 
     loggerService.d('Resposta de login - Status: ${response.statusCode}');
 
@@ -153,15 +156,11 @@ class AuthService {
       loggerService.w(
         'Falha no login para $email - Status: ${response.statusCode}',
       );
-      String message = 'Credenciais inválidas.';
-      try {
-        final data = jsonDecode(response.body);
-        if (data is Map) {
-          message = data['message'] ?? data['error'] ?? message;
-        }
-      } catch (_) {
-        if (response.body.isNotEmpty) message = response.body;
-      }
+      final message = ApiErrorHelper.extrairMensagemServidor(
+        response.body,
+        response.statusCode,
+        padrao: 'Credenciais inválidas.',
+      );
       return {'success': false, 'message': message};
     }
   }
@@ -375,8 +374,8 @@ class AuthService {
         ),
       );
 
-      final streamed = await request.send();
-      response = await http.Response.fromStream(streamed);
+      final streamed = await request.send().timeout(ApiClient.longTimeout);
+      response = await http.Response.fromStream(streamed).timeout(ApiClient.longTimeout);
     } else {
       final Map<String, dynamic> body = {
         'nome': nome,
@@ -391,11 +390,13 @@ class AuthService {
         body['fotoPerfil'] = 'data:image/jpeg;base64,$fotoPerfil';
       }
 
-      response = await http.post(
-        endpoint,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(body),
-      );
+      response = await http
+          .post(
+            endpoint,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(body),
+          )
+          .timeout(ApiClient.defaultTimeout);
     }
 
     loggerService.d('Resposta de registro - Status: ${response.statusCode}');
@@ -426,19 +427,11 @@ class AuthService {
   };
 
     } else {
-      String message = 'Erro ao criar conta. (${response.statusCode})';
-      try {
-        final data = jsonDecode(response.body);
-        if (data is Map) {
-          message = data['message'] ?? data['error'] ?? message;
-        } else if (data is String) {
-          message = data;
-        }
-      } catch (_) {
-        if (response.body.isNotEmpty) {
-          message = '${response.statusCode}: ${response.body}';
-        }
-      }
+      final message = ApiErrorHelper.extrairMensagemServidor(
+        response.body,
+        response.statusCode,
+        padrao: 'Não foi possível criar a conta. Tente novamente.',
+      );
       return {'success': false, 'message': message};
     }
   }
@@ -545,19 +538,11 @@ class AuthService {
 
       return {'success': true};
     } else {
-      String message = 'Erro ao atualizar perfil. (${response.statusCode})';
-      try {
-        final data = jsonDecode(response.body);
-        if (data is Map) {
-          message = data['message'] ?? data['error'] ?? message;
-        } else if (data is String) {
-          message = data;
-        }
-      } catch (_) {
-        if (response.body.isNotEmpty) {
-          message = '${response.statusCode}: ${response.body}';
-        }
-      }
+      final message = ApiErrorHelper.extrairMensagemServidor(
+        response.body,
+        response.statusCode,
+        padrao: 'Não foi possível atualizar o perfil.',
+      );
       return {'success': false, 'message': message};
     }
   }
@@ -590,29 +575,29 @@ class AuthService {
     });
 
     try {
-      final response = await http.put(
-        endpoint,
-        headers: headers,
-        body: body,
-      );
+      final response = await http
+          .put(
+            endpoint,
+            headers: headers,
+            body: body,
+          )
+          .timeout(ApiClient.defaultTimeout);
 
       loggerService.d('Resposta de alterar senha - Status: ${response.statusCode}');
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         return {'success': true};
       } else {
-        String message = 'Erro ao alterar senha. (${response.statusCode})';
-        try {
-          final data = jsonDecode(response.body);
-          if (data is Map) {
-            message = data['message'] ?? data['error'] ?? message;
-          }
-        } catch (_) {}
+        final message = ApiErrorHelper.extrairMensagemServidor(
+          response.body,
+          response.statusCode,
+          padrao: 'Não foi possível alterar a senha.',
+        );
         return {'success': false, 'message': message};
       }
     } catch (e) {
       loggerService.e('Erro de conexão ao alterar senha: $e');
-      return {'success': false, 'message': 'Erro de conexão. Tente novamente.'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -645,13 +630,15 @@ class AuthService {
     // automaticamente pelo ApiClient
     if (token != null) {
       try {
-        await http.post(
-          Uri.parse('${ApiConfig.baseUrl}/auth/logout'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-        );
+        await http
+            .post(
+              Uri.parse('${ApiConfig.baseUrl}/auth/logout'),
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $token',
+              },
+            )
+            .timeout(const Duration(seconds: 4));
       } catch (_) {
         // falha de rede não impede o logout local
       }
@@ -716,14 +703,16 @@ class AuthService {
 
       loggerService.d('Iniciando solicitação de exclusão da própria conta');
 
-      final response = await http.delete(
-        Uri.parse('${ApiConfig.baseUrl}/auth/conta'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
-        body: jsonEncode({'senha': senha}),
-      );
+      final response = await http
+          .delete(
+            Uri.parse('${ApiConfig.baseUrl}/auth/conta'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({'senha': senha}),
+          )
+          .timeout(ApiClient.defaultTimeout);
 
       loggerService.d(
         'Resposta DELETE /auth/conta - Status: ${response.statusCode}',
@@ -829,6 +818,8 @@ class AuthService {
         return data.trim();
       }
     } catch (_) {
+      final lower = trimmed.toLowerCase();
+      if (lower.contains('<html') || lower.contains('<!doctype')) return '';
       return trimmed;
     }
     return '';
@@ -865,31 +856,29 @@ class AuthService {
     loggerService.d('Verificando código de email para: $email');
 
     try {
-      final response = await http.post(
-        Uri.parse('${ApiConfig.baseUrl}/auth/email/verificar'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'email': email, 'codigo': codigo}),
-      );
+      final response = await http
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/auth/email/verificar'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'email': email, 'codigo': codigo}),
+          )
+          .timeout(ApiClient.defaultTimeout);
 
       loggerService.d('Resposta de verificação - Status: ${response.statusCode}');
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         return {'success': true};
       } else {
-        String message = 'Código inválido.';
-        try {
-          final data = jsonDecode(response.body);
-          if (data is Map) {
-            message = data['message'] ?? data['error'] ?? message;
-          }
-        } catch (_) {
-          if (response.body.isNotEmpty) message = response.body;
-        }
+        final message = ApiErrorHelper.extrairMensagemServidor(
+          response.body,
+          response.statusCode,
+          padrao: 'Código inválido.',
+        );
         return {'success': false, 'message': message};
       }
     } catch (e) {
       loggerService.e('Erro de conexão ao verificar email: $e');
-      return {'success': false, 'message': 'Erro de conexão. Tente novamente.'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -899,31 +888,29 @@ class AuthService {
     loggerService.d('Reenviando código para: $email');
 
     try {
-      final response = await http.post(
-        Uri.parse('${ApiConfig.baseUrl}/auth/email/reenviar'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'email': email}),
-      );
+      final response = await http
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/auth/email/reenviar'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'email': email}),
+          )
+          .timeout(ApiClient.defaultTimeout);
 
       loggerService.d('Resposta de reenvio - Status: ${response.statusCode}');
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         return {'success': true};
       } else {
-        String message = 'Erro ao reenviar código.';
-        try {
-          final data = jsonDecode(response.body);
-          if (data is Map) {
-            message = data['message'] ?? data['error'] ?? message;
-          }
-        } catch (_) {
-          if (response.body.isNotEmpty) message = response.body;
-        }
+        final message = ApiErrorHelper.extrairMensagemServidor(
+          response.body,
+          response.statusCode,
+          padrao: 'Erro ao reenviar código.',
+        );
         return {'success': false, 'message': message};
       }
     } catch (e) {
       loggerService.e('Erro de conexão ao reenviar código: $e');
-      return {'success': false, 'message': 'Erro de conexão. Tente novamente.'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -978,11 +965,13 @@ class AuthService {
     required String mensagemPadrao,
   }) async {
     try {
-      final response = await http.post(
-        Uri.parse('${ApiConfig.baseUrl}$path'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(body),
-      );
+      final response = await http
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}$path'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(body),
+          )
+          .timeout(ApiClient.defaultTimeout);
 
       loggerService.d('Resposta POST $path - Status: ${response.statusCode}');
 
@@ -990,27 +979,15 @@ class AuthService {
         return {'success': true, 'message': null};
       }
 
-      String message = mensagemPadrao;
-      try {
-        final data = jsonDecode(response.body);
-        if (data is Map) {
-          final raw = data['message'] ?? data['error'];
-          // NestJS ValidationPipe devolve `message` como lista
-          if (raw is List && raw.isNotEmpty) {
-            message = raw.join('\n');
-          } else if (raw != null && raw.toString().trim().isNotEmpty) {
-            message = raw.toString();
-          }
-        } else if (data is String && data.trim().isNotEmpty) {
-          message = data;
-        }
-      } catch (_) {
-        if (response.body.isNotEmpty) message = response.body;
-      }
+      final message = ApiErrorHelper.extrairMensagemServidor(
+        response.body,
+        response.statusCode,
+        padrao: mensagemPadrao,
+      );
       return {'success': false, 'message': message};
     } catch (e) {
       loggerService.e('Erro de conexão em POST $path: $e');
-      return {'success': false, 'message': 'Erro de conexão. Tente novamente.'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 }

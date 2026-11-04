@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'api_client.dart';
 import 'logger_service.dart';
+import '../utils/api_error_helper.dart';
 
 class EsquemaService {
   /// POST /solicitacoes-esquema — Solicitar esquema elétrico
@@ -44,7 +45,7 @@ class EsquemaService {
       }
     } catch (e) {
       loggerService.e('criarSolicitacao erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -79,7 +80,7 @@ class EsquemaService {
       }
     } catch (e) {
       loggerService.e('listarMinhas erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -105,13 +106,10 @@ class EsquemaService {
   }
 
   static String _extractError(String body, int statusCode) {
-    try {
-      final json = jsonDecode(body);
-      return json['message']?.toString() ??
-          json['error']?.toString() ??
-          'Erro ao processar requisição ($statusCode).';
-    } catch (_) {
-      return body.isNotEmpty ? body : 'Erro ao processar requisição ($statusCode).';
-    }
+    return ApiErrorHelper.extrairMensagemServidor(
+      body,
+      statusCode,
+      padrao: 'Não foi possível processar a solicitação.',
+    );
   }
 }

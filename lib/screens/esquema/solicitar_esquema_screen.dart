@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../../theme/app_colors.dart';
 import '../../layouts/desktop_layout.dart';
 import '../../utils/responsive.dart';
+import '../../utils/api_error_helper.dart';
 import '../../services/esquema_service.dart';
 import '../../services/chat_service.dart';
 import '../../services/auth_storage.dart';
@@ -183,6 +184,7 @@ class _SolicitarEsquemaScreenState extends State<SolicitarEsquemaScreen> {
       if (res['success'] == true) {
         final conversaId = res['conversaId']?.toString() ?? '';
 
+        int falhasFoto = 0;
         if (_fotosBytes.isNotEmpty) {
           for (int i = 0; i < _fotosBytes.length; i++) {
             setState(() {
@@ -201,6 +203,7 @@ class _SolicitarEsquemaScreenState extends State<SolicitarEsquemaScreen> {
             );
 
             if (resultMidia['success'] != true) {
+              falhasFoto++;
               loggerService.w('Falha ao enviar foto ${i + 1} de ${_fotosBytes.length}: ${resultMidia['message']}');
             }
           }
@@ -208,6 +211,16 @@ class _SolicitarEsquemaScreenState extends State<SolicitarEsquemaScreen> {
 
         if (mounted) {
           setState(() => _isSubmitting = false);
+          if (falhasFoto > 0) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Solicitação criada, mas $falhasFoto foto(s) não puderam ser enviadas. Você pode reenviá-las no chat.',
+                ),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          }
           Navigator.pushReplacementNamed(
             context,
             '/chat',
@@ -222,7 +235,7 @@ class _SolicitarEsquemaScreenState extends State<SolicitarEsquemaScreen> {
       loggerService.e('Erro ao enviar solicitação: $e');
       if (mounted) {
         setState(() => _isSubmitting = false);
-        _mostrarErro('Erro de conexão: $e');
+        _mostrarErro(ApiErrorHelper.formatarErroRede(e));
       }
     }
   }

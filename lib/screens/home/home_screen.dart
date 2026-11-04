@@ -22,6 +22,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String _userRole = '';
   List<dynamic> _chamadosAbertos = [];
   bool _isLoadingChamados = true;
+  String? _erroChamados;
   String? _token;
 
   @override
@@ -54,7 +55,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _carregarChamadosAbertos() async {
-    setState(() => _isLoadingChamados = true);
+    setState(() {
+      _isLoadingChamados = true;
+      _erroChamados = null;
+    });
     _token = await AuthStorage.getToken();
     if (_token == null || _token!.isEmpty) {
       if (mounted) setState(() => _isLoadingChamados = false);
@@ -67,13 +71,23 @@ class _HomeScreenState extends State<HomeScreen> {
         setState(() {
           _chamadosAbertos = (res['data'] as List).cast<dynamic>();
           _isLoadingChamados = false;
+          _erroChamados = null;
         });
       } else {
-        setState(() => _isLoadingChamados = false);
+        setState(() {
+          _isLoadingChamados = false;
+          _erroChamados = res['message']?.toString() ??
+              'Não foi possível carregar os chamados em aberto.';
+        });
       }
     } catch (e) {
       loggerService.e('Erro ao carregar chamados em aberto na Home: $e');
-      if (mounted) setState(() => _isLoadingChamados = false);
+      if (mounted) {
+        setState(() {
+          _isLoadingChamados = false;
+          _erroChamados = 'Não foi possível carregar os chamados em aberto.';
+        });
+      }
     }
   }
 
@@ -193,6 +207,31 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Padding(
               padding: EdgeInsets.all(20),
               child: CircularProgressIndicator(color: AppColors.primaryRed),
+            ),
+          )
+        else if (_erroChamados != null && _chamadosAbertos.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.cloud_off_outlined, color: AppColors.primaryRed),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    _erroChamados!,
+                    style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _carregarChamadosAbertos,
+                  child: const Text('Tentar novamente'),
+                ),
+              ],
             ),
           )
         else if (_chamadosAbertos.isEmpty)

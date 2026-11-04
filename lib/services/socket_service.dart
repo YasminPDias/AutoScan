@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:socket_io_client/socket_io_client.dart' as IO;
 import 'api_config.dart';
 import 'auth_storage.dart';
+import 'chat_read_tracker.dart';
 import 'logger_service.dart';
 import 'push_service.dart' show navigatorKey;
 
@@ -168,11 +169,29 @@ class SocketService {
 
     _socket!.on('novoChamado', (data) {
       loggerService.i('novoChamado recebido');
-      if (data is Map) onNovoChamado?.call(Map<String, dynamic>.from(data));
+      if (data is Map) {
+        final map = Map<String, dynamic>.from(data);
+        final conversaId = map['conversaId']?.toString();
+        final tipo = map['tipo']?.toString();
+        if (conversaId != null && conversaId.isNotEmpty) {
+          if (tipo != null) ChatReadTracker.registrarTipo(conversaId, tipo);
+          ChatReadTracker.incrementar(conversaId);
+        }
+        onNovoChamado?.call(map);
+      }
     });
     _socket!.on('chamadoDisponivel', (data) {
       loggerService.i('chamadoDisponivel recebido');
-      if (data is Map) onChamadoDisponivel?.call(Map<String, dynamic>.from(data));
+      if (data is Map) {
+        final map = Map<String, dynamic>.from(data);
+        final conversaId = map['conversaId']?.toString();
+        final tipo = map['tipo']?.toString();
+        if (conversaId != null && conversaId.isNotEmpty) {
+          if (tipo != null) ChatReadTracker.registrarTipo(conversaId, tipo);
+          ChatReadTracker.incrementar(conversaId);
+        }
+        onChamadoDisponivel?.call(map);
+      }
     });
     _socket!.on('conversaReivindicada', (data) {
       loggerService.i('conversaReivindicada recebido');

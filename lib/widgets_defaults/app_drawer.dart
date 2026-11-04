@@ -291,9 +291,9 @@ class _AppDrawerState extends State<AppDrawer> {
                   ListTile(
                     leading: const Icon(Icons.chat_bubble_outline),
                     title: const Text('Chat'),
+                    selected: true,
                     onTap: () {
                       Navigator.pop(context);
-                      Navigator.pushReplacementNamed(context, '/chat');
                     },
                   ),
                 if (_deveExibirAtendimentos) ...[

@@ -1,11 +1,13 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:image/image.dart' as img;
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 
 import 'dart:convert';
 import 'dart:typed_data';
 
 import '../../theme/app_colors.dart';
+import '../../utils/api_error_helper.dart';
 import '../../services/auth_service.dart';
 import '../../services/auth_storage.dart';
 import '../../services/payment/cobranca_utils.dart';
@@ -40,22 +42,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
   static const List<String> _fotoFormatos = ['jpg', 'jpeg', 'png'];
 
   Future<Uint8List> _comprimirImagem(Uint8List imageBytes) async {
+    if (kIsWeb) return imageBytes;
     try {
-      img.Image? img_original = img.decodeImage(imageBytes);
-      if (img_original == null) return imageBytes;
-
-      img.Image img_redimensionada = img.copyResize(
-        img_original,
-        width: img_original.width > 512 ? 512 : img_original.width,
-        height: img_original.height > 512 ? 512 : img_original.height,
-        interpolation: img.Interpolation.average,
+      return await FlutterImageCompress.compressWithList(
+        imageBytes,
+        minWidth: 512,
+        minHeight: 512,
+        quality: 75,
+        format: CompressFormat.jpeg,
       );
-
-      Uint8List comprimida = Uint8List.fromList(
-        img.encodeJpg(img_redimensionada, quality: 60),
-      );
-
-      return comprimida;
     } catch (e) {
       return imageBytes;
     }
@@ -212,7 +207,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         );
       }
     } catch (e) {
-      setState(() => _errorMessage = 'Erro de conexão. Tente novamente.');
+      setState(() => _errorMessage = ApiErrorHelper.formatarErroRede(e));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }

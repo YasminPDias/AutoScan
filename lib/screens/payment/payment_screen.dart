@@ -779,7 +779,14 @@ class _PaymentScreenState extends State<PaymentScreen> {
           behavior: SnackBarBehavior.floating,
         ),
       );
-      Navigator.pushReplacementNamed(context, '/criar-empresa');
+      Navigator.pushReplacementNamed(
+        context,
+        '/empresa/criar',
+        arguments: {
+          'planoId': _planoId,
+          'planoNome': _planoNome,
+        },
+      );
       return;
     }
 
@@ -977,19 +984,26 @@ class _PaymentScreenState extends State<PaymentScreen> {
     bool sincronizado = false;
     try {
       sincronizado = await AuthStorage.atualizarUsuarioDoServidor();
-      if (sincronizado) {
-        await AssinaturaStore.instancia.carregar(empresaId: _empresaId);
+      if (!sincronizado) {
+        await Future.delayed(const Duration(seconds: 1));
+        sincronizado = await AuthStorage.atualizarUsuarioDoServidor();
       }
+      await AssinaturaStore.instancia.carregar(empresaId: _empresaId);
     } catch (e) {
       debugPrint('refresh pós-pagamento falhou: $e');
     }
     if (!mounted) return;
 
     if (!sincronizado) {
-      setState(() => _isSubmitting = false);
-      _mostrarErro(
-        'Pagamento confirmado, mas não foi possível sincronizar sua conta. Tente novamente.',
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Pagamento confirmado! Sincronizando dados da sua assinatura...',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
       );
+      Navigator.pushReplacementNamed(context, '/home');
       return;
     }
 

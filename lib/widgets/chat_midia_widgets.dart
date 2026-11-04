@@ -89,7 +89,14 @@ class ImagemChat extends StatelessWidget {
       ),
     );
 
-    final errorWidget = MidiaIndisponivel(aoTentarNovamente: aoTentarNovamente);
+    final errorWidget = MidiaIndisponivel(
+      aoTentarNovamente: aoTentarNovamente != null
+          ? () {
+              web_img.resetFailedWebChatImage(url);
+              aoTentarNovamente!();
+            }
+          : null,
+    );
 
     final imagemWidget = kIsWeb
         ? web_img.buildWebChatImage(
@@ -255,7 +262,12 @@ class ImageViewerPage extends StatelessWidget {
 
     final errorWidget = MidiaIndisponivel(
       escuro: true,
-      aoTentarNovamente: aoTentarNovamente,
+      aoTentarNovamente: aoTentarNovamente != null
+          ? () {
+              web_img.resetFailedWebChatImage(url);
+              aoTentarNovamente!();
+            }
+          : null,
     );
 
     final imageWidget = kIsWeb

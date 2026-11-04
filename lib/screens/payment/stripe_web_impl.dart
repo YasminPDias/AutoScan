@@ -45,16 +45,18 @@ Future<void> confirmWebSetupIntent({required String clientSecret}) {
 }
 /// Confirma o PaymentIntent da primeira fatura da assinatura.
 ///
-/// ⚠️ ESTE É O PONTO EM DÚVIDA. O CardField coletou o cartão para o
-/// SetupIntent; aqui precisamos confirmar OUTRO intent (o pi_ criado pela
-/// subscription). Se o SDK amarrar o campo ao primeiro intent, isto falha
-/// com "client_secret associated with a SetupIntent" — o mesmo erro do
-/// PaymentElement, e a opção C não resolve.
-Future<void> confirmWebPayment({required String clientSecret}) {
-  return WebStripe.instance.confirmPayment(
-    clientSecret,
-    const PaymentMethodParams.card(paymentMethodData: PaymentMethodData()),
-  );
+/// Como o cartão já foi coletado e vinculado no SetupIntent (e o modal do
+/// CardField já foi fechado), confirmamos primeiro sem reenviar o CardElement
+/// para resolver apenas o desafio 3DS do PaymentIntent já anexado.
+Future<void> confirmWebPayment({required String clientSecret}) async {
+  try {
+    await WebStripe.instance.confirmPayment(clientSecret, null);
+  } catch (_) {
+    await WebStripe.instance.confirmPayment(
+      clientSecret,
+      const PaymentMethodParams.card(paymentMethodData: PaymentMethodData()),
+    );
+  }
 }
 
 // Sobrevive ao reload que um eventual redirect cause (mesma aba), some

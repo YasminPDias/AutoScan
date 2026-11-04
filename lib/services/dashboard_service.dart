@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'api_client.dart';
 import 'logger_service.dart';
+import '../utils/api_error_helper.dart';
 
 class DashboardService {
   static Future<Map<String, dynamic>> buscarResumoDiagnosticos({
@@ -20,10 +21,17 @@ class DashboardService {
         final data = jsonDecode(response.body);
         return {'success': true, 'data': data};
       }
-      return {'success': false, 'message': 'Status: ${response.statusCode}'};
+      return {
+        'success': false,
+        'message': ApiErrorHelper.extrairMensagemServidor(
+          response.body,
+          response.statusCode,
+          padrao: 'Não foi possível carregar o resumo.',
+        ),
+      };
     } catch (e) {
       loggerService.e('Erro ao buscar resumo do dashboard: $e');
-      return {'success': false, 'message': e.toString()};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -44,10 +52,17 @@ class DashboardService {
         final data = jsonDecode(response.body);
         return {'success': true, 'data': data};
       }
-      return {'success': false, 'message': 'Status: ${response.statusCode}'};
+      return {
+        'success': false,
+        'message': ApiErrorHelper.extrairMensagemServidor(
+          response.body,
+          response.statusCode,
+          padrao: 'Não foi possível carregar o histórico semanal.',
+        ),
+      };
     } catch (e) {
       loggerService.e('Erro ao buscar histórico semanal do dashboard: $e');
-      return {'success': false, 'message': e.toString()};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 }

@@ -434,12 +434,24 @@ class _ChatScreenState extends State<ChatScreen> {
     if (convId != null &&
         diagnosticoTexto != null &&
         diagnosticoTexto.isNotEmpty) {
-      await ChatService.enviarMensagem(
+      final clientMsgId = _uuid.v4();
+      var sendRes = await ChatService.enviarMensagem(
         token: token,
         conversaId: convId,
         conteudo: diagnosticoTexto,
-        clientMessageId: _uuid.v4(),
+        clientMessageId: clientMsgId,
       );
+      if (sendRes['success'] != true) {
+        sendRes = await ChatService.enviarMensagem(
+          token: token,
+          conversaId: convId,
+          conteudo: diagnosticoTexto,
+          clientMessageId: clientMsgId,
+        );
+      }
+      if (sendRes['success'] != true && mounted) {
+        _messageController.text = diagnosticoTexto;
+      }
     }
     return convId;
   }
@@ -548,7 +560,10 @@ class _ChatScreenState extends State<ChatScreen> {
     if (i == -1) return null;
 
     final referencia = _mensagens[i].midiaRef;
-    if (referencia == null) return null;
+    if (referencia == null || referencia.isEmpty) {
+      if (mounted) setState(() {});
+      return _mensagens[i].midiaUrl;
+    }
 
     final urls = await ChatService.resolverUrlsMidia(
       token: _token!,
@@ -851,8 +866,10 @@ class _ChatScreenState extends State<ChatScreen> {
 
     await _enviarMidia(
       bytes: bytes,
-      fileName: kIsWeb ? '${_uuid.v4()}.webm' : '${_uuid.v4()}.m4a',
-      contentType: kIsWeb ? 'audio/webm' : 'audio/mp4',
+      fileName: kIsWeb
+          ? '${_uuid.v4()}.${_webAudioRecorder.fileExtension}'
+          : '${_uuid.v4()}.m4a',
+      contentType: kIsWeb ? _webAudioRecorder.mimeType : 'audio/mp4',
       tipo: 'AUDIO',
       aoFinalizar: () => _isUploadingAudio = false,
     );

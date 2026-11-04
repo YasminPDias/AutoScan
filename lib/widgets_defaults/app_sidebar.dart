@@ -7,7 +7,6 @@ import '../services/auth_storage.dart';
 import '../services/auth_service.dart';
 import '../services/api_config.dart';
 import '../services/chat_read_tracker.dart';
-import '../services/socket_service.dart';
 import 'network_avatar_image.dart';
 import '../services/payment/recursos.dart';
 import '../widgets/recurso_visivel.dart';
@@ -134,31 +133,11 @@ class _AppSidebarState extends State<AppSidebar> {
     super.initState();
     _loadUserData();
     AuthStorage.usuarioAtualizadoNotifier.addListener(_loadUserData);
-
-    socketService.onNovoChamado = (data) {
-      final conversaId = data['conversaId']?.toString();
-      final tipo = data['tipo']?.toString();
-      if (conversaId != null) {
-        if (tipo != null) ChatReadTracker.registrarTipo(conversaId, tipo);
-        ChatReadTracker.incrementar(conversaId);
-      }
-    };
-    socketService.onChamadoDisponivel = (data) {
-      final conversaId = data['conversaId']?.toString();
-      final tipo = data['tipo']?.toString();
-      if (conversaId != null) {
-        if (tipo != null) ChatReadTracker.registrarTipo(conversaId, tipo);
-        ChatReadTracker.incrementar(conversaId);
-      }
-    };
   }
 
   @override
   void dispose() {
     AuthStorage.usuarioAtualizadoNotifier.removeListener(_loadUserData);
-    // limpa os callbacks pra não vazar depois que a sidebar for desmontada
-    if (socketService.onNovoChamado != null) socketService.onNovoChamado = null;
-    if (socketService.onChamadoDisponivel != null) socketService.onChamadoDisponivel = null;
     super.dispose();
   }
 

@@ -272,10 +272,20 @@ class _AguardandoPagamentoScreenState extends State<AguardandoPagamentoScreen> {
   }
 
   Future<void> _abrirLink(String url) async {
-    final uri = Uri.parse(url);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    }
+    try {
+      final uri = Uri.parse(url);
+      if (await canLaunchUrl(uri)) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+        return;
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Não foi possível abrir o link do documento.'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   String _formatarRestante(Duration d) {

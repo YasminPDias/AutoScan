@@ -211,6 +211,8 @@ class _UsersScreenState extends State<UsersScreen> {
                         DropdownMenuItem(value: 'CLIENTE', child: Text('Cliente')),
                         DropdownMenuItem(value: 'ASSISTENTE', child: Text('Assistente')),
                         DropdownMenuItem(value: 'ADMIN', child: Text('Administrador')),
+                        DropdownMenuItem(value: 'ADMIN_EMPRESA', child: Text('Admin da Empresa')),
+                        DropdownMenuItem(value: 'FUNCIONARIO_EMPRESA', child: Text('Funcionário da Empresa')),
                       ],
                       onChanged: (val) {
                         if (val != null) setModalState(() => funcaoSelecionada = val);
@@ -319,7 +321,14 @@ class _UsersScreenState extends State<UsersScreen> {
     final senhaCtrl = TextEditingController();
     final telefoneCtrl = TextEditingController(text: user['telefone']?.toString() ?? '');
     String funcaoSelecionada = (user['funcao']?.toString() ?? 'CLIENTE').toUpperCase();
-    if (!['ADMIN', 'ASSISTENTE', 'CLIENTE'].contains(funcaoSelecionada)) {
+    const funcoesPermitidas = [
+      'ADMIN',
+      'ASSISTENTE',
+      'CLIENTE',
+      'ADMIN_EMPRESA',
+      'FUNCIONARIO_EMPRESA',
+    ];
+    if (!funcoesPermitidas.contains(funcaoSelecionada)) {
       funcaoSelecionada = 'CLIENTE';
     }
     bool enviando = false;
@@ -387,6 +396,8 @@ class _UsersScreenState extends State<UsersScreen> {
                         DropdownMenuItem(value: 'CLIENTE', child: Text('Cliente')),
                         DropdownMenuItem(value: 'ASSISTENTE', child: Text('Assistente')),
                         DropdownMenuItem(value: 'ADMIN', child: Text('Administrador')),
+                        DropdownMenuItem(value: 'ADMIN_EMPRESA', child: Text('Admin da Empresa')),
+                        DropdownMenuItem(value: 'FUNCIONARIO_EMPRESA', child: Text('Funcionário da Empresa')),
                       ],
                       onChanged: (val) {
                         if (val != null) setModalState(() => funcaoSelecionada = val);

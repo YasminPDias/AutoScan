@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../theme/app_colors.dart';
 import '../../layouts/desktop_layout.dart';
 import '../../utils/responsive.dart';
+import '../../utils/api_error_helper.dart';
 import '../../widgets_defaults/custom_button.dart';
 import '../../widgets_defaults/custom_text_field.dart';
 import '../../services/diagnostic_service.dart';
@@ -119,7 +120,7 @@ class _DiagnosticScreenState extends State<DiagnosticScreen> {
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = 'Erro de conexão: $e');
+      setState(() => _errorMessage = ApiErrorHelper.formatarErroRede(e));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }

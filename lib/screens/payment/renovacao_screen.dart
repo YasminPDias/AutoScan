@@ -440,10 +440,14 @@ class _RenovacaoScreenState extends State<RenovacaoScreen> {
       if (!mounted) return;
       await AssinaturaStore.instancia.recarregar(empresaId: widget.empresaId);
       if (mounted) Navigator.pop(context, true);
+    } on StripeException catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      _mostrarErro(e.error.localizedMessage ?? 'Não foi possível confirmar o cartão.');
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
-      _mostrarErro('Não foi possível confirmar o cartão: $e');
+      _mostrarErro('Não foi possível confirmar o cartão. Tente novamente.');
     }
   }
 

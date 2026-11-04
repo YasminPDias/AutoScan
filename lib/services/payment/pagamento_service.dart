@@ -6,6 +6,7 @@ import 'package:autex/models/resultado_troca.dart';
 import 'package:autex/services/api_client.dart';
 import 'package:autex/services/auth_storage.dart';
 import 'package:autex/services/logger_service.dart';
+import 'package:autex/utils/api_error_helper.dart';
 
 class PagamentoService {
   static Future<Map<String, dynamic>> salvarDadosCobranca({
@@ -47,7 +48,7 @@ class PagamentoService {
       return _erro(response.body);
     } catch (e) {
       loggerService.e('salvarDadosCobranca erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -68,7 +69,7 @@ class PagamentoService {
       return _erro(response.body);
     } catch (e) {
       loggerService.e('criarSetupIntent erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -107,7 +108,7 @@ class PagamentoService {
       return _erro(response.body);
     } catch (e) {
       loggerService.e('assinar erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -144,7 +145,7 @@ class PagamentoService {
       };
     } catch (e) {
       loggerService.e('consultarStatus erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -167,7 +168,7 @@ class PagamentoService {
       return _erro(response.body);
     } catch (e) {
       loggerService.e('cancelarPendente erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -187,7 +188,7 @@ class PagamentoService {
       return _erro(response.body);
     } catch (e) {
       loggerService.e('cancelar erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -227,7 +228,7 @@ class PagamentoService {
       return _erro(response.body);
     } catch (e) {
       loggerService.e('trocarPlano erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -253,7 +254,7 @@ class PagamentoService {
       return _erro(response.body);
     } catch (e) {
       loggerService.e('cancelarTroca erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -279,7 +280,7 @@ class PagamentoService {
       return _erro(response.body);
     } catch (e) {
       loggerService.e('listarPrecos erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -312,7 +313,7 @@ class PagamentoService {
       return _erro(response.body);
     } catch (e) {
       loggerService.e('trocarCartao erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -343,7 +344,7 @@ class PagamentoService {
       return _erro(response.body);
     } catch (e) {
       loggerService.e('trocarMetodo erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -369,19 +370,26 @@ class PagamentoService {
   /// `assinaturaId`, `urlFatura` e `expiraEm`, que são o que permite reabrir
   /// o boleto existente em vez de mostrar "erro, tente novamente". Sem
   /// preservar esses campos, o cliente fica sem saída.
-  static Map<String, dynamic> _erro(String body) {
+  static Map<String, dynamic> _erro(String body, [int statusCode = 500]) {
     try {
       final json = jsonDecode(body) as Map<String, dynamic>;
       return {
         'success': false,
-        'message': json['message']?.toString() ?? 'Erro desconhecido',
+        'message': ApiErrorHelper.limparMensagem(
+          json['message'],
+          padrao: 'Não foi possível processar o pagamento.',
+        ),
         'codigo': json['codigo']?.toString(),
         'erro': json, // payload completo, pra quem precisar dos extras
       };
     } catch (_) {
       return {
         'success': false,
-        'message': body.isNotEmpty ? body : 'Erro desconhecido',
+        'message': ApiErrorHelper.extrairMensagemServidor(
+          body,
+          statusCode,
+          padrao: 'Não foi possível processar o pagamento.',
+        ),
       };
     }
   }
@@ -422,7 +430,7 @@ class PagamentoService {
       return _erro(response.body);
     } catch (e) {
       loggerService.e('renovar erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -453,7 +461,7 @@ class PagamentoService {
       return _erro(response.body);
     } catch (e) {
       loggerService.e('historico erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 }

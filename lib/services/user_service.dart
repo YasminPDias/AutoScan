@@ -3,6 +3,7 @@ import 'package:http/http.dart' as http;
 import 'api_client.dart';
 import 'api_config.dart';
 import 'logger_service.dart';
+import '../utils/api_error_helper.dart';
 
 /// Serviço responsável pelo Módulo de Gestão Administrativa de Usuários (/usuario).
 class UserService {
@@ -26,7 +27,7 @@ class UserService {
       return {'success': false, 'message': _extractError(response.body)};
     } catch (e) {
       loggerService.e('UserService.buscarUsuarios erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -48,7 +49,7 @@ class UserService {
       return {'success': false, 'message': _extractError(response.body)};
     } catch (e) {
       loggerService.e('UserService.buscarUsuarioPorId erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -134,7 +135,7 @@ class UserService {
       }
     } catch (e) {
       loggerService.e('UserService.criarUsuario erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -226,7 +227,7 @@ class UserService {
       }
     } catch (e) {
       loggerService.e('UserService.atualizarUsuario erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -247,7 +248,7 @@ class UserService {
       return {'success': false, 'message': _extractError(response.body)};
     } catch (e) {
       loggerService.e('UserService.deletarUsuario erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -268,7 +269,7 @@ class UserService {
       return {'success': false, 'message': _extractError(response.body)};
     } catch (e) {
       loggerService.e('UserService.reativarUsuario erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -300,7 +301,7 @@ class UserService {
       return {'success': false, 'message': _extractError(response.body)};
     } catch (e) {
       loggerService.e('UserService.buscarClientes erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
@@ -333,16 +334,15 @@ class UserService {
       return {'success': false, 'message': _extractError(response.body)};
     } catch (e) {
       loggerService.e('UserService.buscarAdminAssistentes erro: $e');
-      return {'success': false, 'message': 'Erro de conexão: $e'};
+      return {'success': false, 'message': ApiErrorHelper.formatarErroRede(e)};
     }
   }
 
-  static String _extractError(String body) {
-    try {
-      final json = jsonDecode(body);
-      return json['message']?.toString() ?? json['error']?.toString() ?? 'Erro desconhecido';
-    } catch (_) {
-      return body.isNotEmpty ? body : 'Erro desconhecido';
-    }
+  static String _extractError(String body, [int statusCode = 500]) {
+    return ApiErrorHelper.extrairMensagemServidor(
+      body,
+      statusCode,
+      padrao: 'Não foi possível concluir a operação.',
+    );
   }
 }

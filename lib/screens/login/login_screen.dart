@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:autex/screens/payment/assinatura_store.dart';
 import 'package:autex/screens/register/email_verificacao_screen.dart';
 import 'package:flutter/material.dart';
 import 'dart:convert';
 import '../../theme/app_colors.dart';
 import '../../utils/responsive.dart';
+import '../../utils/api_error_helper.dart';
 import '../../services/auth_service.dart';
 import '../../services/auth_storage.dart';
 import '../../services/socket_service.dart';
@@ -292,13 +294,13 @@ class _LoginScreenState extends State<LoginScreen> {
 
         if (token.isNotEmpty) {
           socketService.conectar(token);
-          await pushService.inicializar();
-          await ChatReadTracker.carregarDaApi(token);
-          AssinaturaStore.instancia.carregar();
+          unawaited(pushService.inicializar().catchError((_) {}));
+          unawaited(ChatReadTracker.carregarDaApi(token).catchError((_) {}));
         }
 
         if (!mounted) return;
         await AssinaturaStore.instancia.carregar();
+        if (!mounted) return;
         Navigator.pushReplacementNamed(context, '/home');
 
       // ─── ALTERADO: trata "email não verificado" no erro ────────────
@@ -321,17 +323,7 @@ class _LoginScreenState extends State<LoginScreen> {
       // ───────────────────────────────────────────────────────────────
 
     } catch (e) {
-      final msg = e.toString();
-      if (msg.toLowerCase().contains('xmlhttprequest') ||
-          msg.toLowerCase().contains('cors') ||
-          msg.toLowerCase().contains('failed to fetch')) {
-        setState(
-          () => _errorMessage =
-              'Erro de CORS: o servidor precisa permitir requisições web. Execute o app como Windows (flutter run -d windows).',
-        );
-      } else {
-        setState(() => _errorMessage = 'Erro: $msg');
-      }
+      setState(() => _errorMessage = ApiErrorHelper.formatarErroRede(e));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }

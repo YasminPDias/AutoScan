@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/responsive.dart';
+import '../../utils/api_error_helper.dart';
 import '../../services/auth_storage.dart';
 import '../../services/empresa/empresa_service.dart';
 import '../../services/empresa/utils/cnpj_validator.dart';
@@ -643,8 +644,8 @@ class _ModalMembrosEmpresaState extends State<_ModalMembrosEmpresa> {
                                 final nome = '${usuario['nome'] ?? ''} ${usuario['sobrenome'] ?? ''}'.trim();
                                 final email = usuario['email']?.toString() ?? '';
                                 final telefone = usuario['telefone']?.toString() ?? '';
-                                final papel = membro['papel']?.toString() ?? 'MEMBRO';
-                                final isAdmin = papel == 'ADMIN';
+                                final papel = membro['papel']?.toString() ?? 'FUNCIONARIO_EMPRESA';
+                                final isAdmin = papel == 'ADMIN' || papel == 'ADMIN_EMPRESA';
 
                                 return Container(
                                   padding: const EdgeInsets.all(14),
@@ -682,7 +683,7 @@ class _ModalMembrosEmpresaState extends State<_ModalMembrosEmpresa> {
                                                   onSelected: (novoPapel) => _alterarPapel(id, novoPapel),
                                                   itemBuilder: (context) => [
                                                     PopupMenuItem(
-                                                      value: isAdmin ? 'MEMBRO' : 'ADMIN',
+                                                      value: isAdmin ? 'FUNCIONARIO_EMPRESA' : 'ADMIN_EMPRESA',
                                                       child: Row(
                                                         children: [
                                                           Icon(
@@ -777,7 +778,7 @@ class _ModalAdicionarFuncionarioDialogState extends State<_ModalAdicionarFuncion
   final _emailCtrl = TextEditingController();
   final _telefoneCtrl = TextEditingController();
   final _senhaCtrl = TextEditingController();
-  String _papel = 'MEMBRO';
+  String _papel = 'FUNCIONARIO_EMPRESA';
   bool _isLoading = false;
   bool _senhaVisivel = false;
 
@@ -933,8 +934,8 @@ class _ModalAdicionarFuncionarioDialogState extends State<_ModalAdicionarFuncion
                   value: _papel,
                   decoration: const InputDecoration(labelText: 'Papel na empresa *'),
                   items: const [
-                    DropdownMenuItem(value: 'MEMBRO', child: Text('Membro')),
-                    DropdownMenuItem(value: 'ADMIN', child: Text('Administrador')),
+                    DropdownMenuItem(value: 'FUNCIONARIO_EMPRESA', child: Text('Membro')),
+                    DropdownMenuItem(value: 'ADMIN_EMPRESA', child: Text('Administrador')),
                   ],
                   onChanged: (v) {
                     if (v != null) setState(() => _papel = v);
@@ -1116,7 +1117,7 @@ class _ModalCriarEmpresaDialogState extends State<_ModalCriarEmpresaDialog> {
         setState(() => _enviando = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Erro ao salvar: $e'),
+            content: Text(ApiErrorHelper.formatarErroRede(e)),
             backgroundColor: AppColors.statusUrgent,
             behavior: SnackBarBehavior.floating,
           ),

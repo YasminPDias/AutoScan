@@ -182,16 +182,20 @@ class PushService {
     try {
       final authToken = await AuthStorage.getToken();
       if (authToken != null) {
-        await http.delete(
-          Uri.parse('${ApiConfig.baseUrl}/dispositivos'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $authToken',
-          },
-          body: jsonEncode({'fcmToken': _tokenAtual}),
-        );
+        await http
+            .delete(
+              Uri.parse('${ApiConfig.baseUrl}/dispositivos'),
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $authToken',
+              },
+              body: jsonEncode({'fcmToken': _tokenAtual}),
+            )
+            .timeout(const Duration(seconds: 4));
       }
-      await FirebaseMessaging.instance.deleteToken();
+      await FirebaseMessaging.instance
+          .deleteToken()
+          .timeout(const Duration(seconds: 4));
       _tokenAtual = null;
     } catch (e) {
       loggerService.w('Falha ao desregistrar token no logout: $e');

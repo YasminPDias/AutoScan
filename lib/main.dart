@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
@@ -38,9 +39,52 @@ import 'widgets/auth_guard.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  FlutterError.onError = (FlutterErrorDetails details) {
+    loggerService.e(
+      'Erro de Flutter capturado: ${details.exceptionAsString()}',
+      error: details.exception,
+      stackTrace: details.stack,
+    );
+  };
+
+  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    loggerService.e(
+      'Erro assíncrono não tratado: $error',
+      error: error,
+      stackTrace: stack,
+    );
+    return true;
+  };
+
+  ErrorWidget.builder = (FlutterErrorDetails details) {
+    loggerService.e(
+      'Falha ao renderizar widget: ${details.exceptionAsString()}',
+      error: details.exception,
+      stackTrace: details.stack,
+    );
+    return Material(
+      color: Colors.transparent,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            'Não foi possível exibir este componente.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+          ),
+        ),
+      ),
+    );
+  };
+
   await AuthStorage.init();
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+  try {
+    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+  } catch (e) {
+    loggerService.w('Falha ao inicializar Firebase (continuando sem push): $e');
+  }
 
   logN.i('App iniciado');
 
@@ -50,8 +94,16 @@ void main() async {
     final token = await AuthStorage.getToken();
     if (token != null) {
       socketService.conectar(token);
-      await pushService.inicializar();
-      await ChatReadTracker.carregarDaApi(token);
+      unawaited(
+        pushService.inicializar().catchError((Object e) {
+          loggerService.w('Falha ao inicializar PushService: $e');
+        }),
+      );
+      unawaited(
+        ChatReadTracker.carregarDaApi(token).catchError((Object e) {
+          loggerService.w('Falha ao carregar contadores de leitura no boot: $e');
+        }),
+      );
       unawaited(AuthStorage.atualizarUsuarioDoServidor());
       unawaited(AssinaturaStore.instancia.verificarStatusAcompanhamento());
     }
@@ -294,6 +346,7 @@ class _AutexAppState extends State<AutexApp> with WidgetsBindingObserver {
         page = const ChangePasswordScreen();
         break;
       case '/empresa/criar':
+      case '/criar-empresa':
         page = const CriarEmpresaScreen();
         break;
       case '/empresa/funcionarios':

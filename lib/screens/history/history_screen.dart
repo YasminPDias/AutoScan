@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../theme/app_colors.dart';
 import '../../layouts/desktop_layout.dart';
 import '../../utils/responsive.dart';
+import '../../utils/api_error_helper.dart';
 import '../../widgets_defaults/diagnostic_item.dart';
 import '../../services/diagnostic_service.dart';
 import '../../services/auth_storage.dart';
@@ -96,7 +97,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Erro de conexão: $e';
+        _errorMessage = ApiErrorHelper.formatarErroRede(e);
       });
     }
   }
@@ -108,12 +109,15 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
     try {
       final token = await AuthStorage.getToken();
-      if (token == null || token.isEmpty) return;
+      if (token == null || token.isEmpty) {
+        if (mounted) setState(() => _isLoadingMore = false);
+        return;
+      }
 
-      _currentPage++;
+      final nextPage = _currentPage + 1;
       final result = await DiagnosticService.buscarMeuHistorico(
         token: token,
-        pagina: _currentPage,
+        pagina: nextPage,
         porPagina: _limit,
       );
 
@@ -122,6 +126,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       if (result['success'] == true) {
         final List data = result['data'] as List;
 
+        _currentPage = nextPage;
         if (data.isEmpty || data.length < _limit) {
           _hasMore = false;
         }
@@ -134,12 +139,27 @@ class _HistoryScreenState extends State<HistoryScreen> {
         setState(() {
           _isLoadingMore = false;
         });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result['message']?.toString() ??
+                  'Não foi possível carregar mais itens.',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
       }
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _isLoadingMore = false;
       });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(ApiErrorHelper.formatarErroRede(e)),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 

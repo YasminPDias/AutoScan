@@ -7,6 +7,25 @@ class WebAudioRecorder {
   html.MediaRecorder? _recorder;
   final List<html.Blob> _chunks = [];
   bool isRecording = false;
+  String mimeType = 'audio/mp4';
+  String fileExtension = 'm4a';
+
+  static String _detectSupportedMimeType() {
+    const candidates = [
+      'audio/mp4',
+      'audio/aac',
+      'audio/webm;codecs=opus',
+      'audio/webm',
+    ];
+    for (final candidate in candidates) {
+      try {
+        if (html.MediaRecorder.isTypeSupported(candidate)) {
+          return candidate;
+        }
+      } catch (_) {}
+    }
+    return 'audio/webm';
+  }
 
   Future<void> init() async {
     // nothing for now
@@ -18,7 +37,18 @@ class WebAudioRecorder {
       _stream = await html.window.navigator.mediaDevices!.getUserMedia({
         'audio': true,
       });
-      _recorder = html.MediaRecorder(_stream!);
+      final detected = _detectSupportedMimeType();
+      try {
+        _recorder = html.MediaRecorder(_stream!, {'mimeType': detected});
+        mimeType = detected.split(';').first;
+      } catch (_) {
+        _recorder = html.MediaRecorder(_stream!);
+        mimeType = 'audio/webm';
+      }
+      fileExtension = mimeType.contains('mp4')
+          ? 'm4a'
+          : (mimeType.contains('aac') ? 'aac' : 'webm');
+
       _chunks.clear();
       _recorder!.addEventListener('dataavailable', (event) {
         try {
@@ -39,7 +69,7 @@ class WebAudioRecorder {
     try {
       _recorder!.addEventListener('stop', (_) async {
         try {
-          final blob = html.Blob(_chunks, 'audio/webm');
+          final blob = html.Blob(_chunks, mimeType);
           final reader = html.FileReader();
           reader.readAsArrayBuffer(blob);
           reader.onLoad.listen((_) {

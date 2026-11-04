@@ -101,41 +101,43 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _loadRecentDiagnostics() async {
-    final token = await AuthStorage.getToken();
-    if (token == null || token.isEmpty) return;
+    try {
+      final token = await AuthStorage.getToken();
+      if (token == null || token.isEmpty) return;
 
-    final result = await DiagnosticService.buscarMeuHistorico(token: token);
-    if (result['success'] != true) return;
+      final result = await DiagnosticService.buscarMeuHistorico(token: token);
+      if (result['success'] != true) return;
 
-    final List data = result['data'] as List;
-    final recent = data.take(3).map((item) {
-      final map = item as Map<String, dynamic>;
-      final dados = map['dadosParaDiagnostico'] as Map<String, dynamic>? ?? {};
-      final codigo = (dados['codigoODB2'] ?? '').toString();
-      final marca = (dados['marcaVeiculo'] ?? '').toString();
-      final modelo = (dados['modeloVeiculo'] ?? '').toString();
-      final ano = (dados['anoVeiculo'] ?? '').toString();
-      final createdAt = (map['createdAt'] ?? '').toString();
-      final conversa = map['conversa'] as Map<String, dynamic>?;
+      final List data = (result['data'] as List?) ?? [];
+      final recent = data.take(3).map((item) {
+        final map = item as Map<String, dynamic>;
+        final dados = map['dadosParaDiagnostico'] as Map<String, dynamic>? ?? {};
+        final codigo = (dados['codigoODB2'] ?? '').toString();
+        final marca = (dados['marcaVeiculo'] ?? '').toString();
+        final modelo = (dados['modeloVeiculo'] ?? '').toString();
+        final ano = (dados['anoVeiculo'] ?? '').toString();
+        final createdAt = (map['createdAt'] ?? '').toString();
+        final conversa = map['conversa'] as Map<String, dynamic>?;
 
-      return {
-        'id': map['id']?.toString() ?? map['_id']?.toString(),
-        'conversaId': conversa?['id']?.toString() ?? conversa?['_id']?.toString(),
-        'rawMap': map,
-        'code': codigo.isNotEmpty ? 'Código: $codigo' : 'Código: -',
-        'vehicle': '$marca $modelo $ano'.trim().isEmpty
-            ? 'Veículo não informado'
-            : '$marca $modelo $ano'.trim(),
-        'date': _formatDateShort(createdAt),
-        'status': _mapStatus(map['status']),
-      };
-    }).toList();
+        return {
+          'id': map['id']?.toString() ?? map['_id']?.toString(),
+          'conversaId': conversa?['id']?.toString() ?? conversa?['_id']?.toString(),
+          'rawMap': map,
+          'code': codigo.isNotEmpty ? 'Código: $codigo' : 'Código: -',
+          'vehicle': '$marca $modelo $ano'.trim().isEmpty
+              ? 'Veículo não informado'
+              : '$marca $modelo $ano'.trim(),
+          'date': _formatDateShort(createdAt),
+          'status': _mapStatus(map['status']),
+        };
+      }).toList();
 
-    if (!mounted) return;
-    setState(() {
-      _totalDiagnostics = data.length.toString();
-      _recentDiagnostics = recent;
-    });
+      if (!mounted) return;
+      setState(() {
+        _totalDiagnostics = data.length.toString();
+        _recentDiagnostics = recent;
+      });
+    } catch (_) {}
   }
 
   void _abrirDiagnosticoDoItem(Map<String, dynamic> item) {

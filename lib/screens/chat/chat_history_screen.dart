@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../theme/app_colors.dart';
 import '../../layouts/desktop_layout.dart';
 import '../../utils/responsive.dart';
+import '../../utils/api_error_helper.dart';
 import '../../services/chat_service.dart';
 import '../../services/auth_storage.dart';
 import '../../services/chat_read_tracker.dart';
@@ -222,7 +223,12 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
         _isLoading = false;
       });
     } catch (e) {
-      if (mounted) setState(() { _isLoading = false; _errorMessage = 'Erro de conexão: $e'; });
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = ApiErrorHelper.formatarErroRede(e);
+        });
+      }
     }
   }
 

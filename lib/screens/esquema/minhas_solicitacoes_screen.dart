@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../theme/app_colors.dart';
 import '../../layouts/desktop_layout.dart';
 import '../../utils/responsive.dart';
+import '../../utils/api_error_helper.dart';
 import '../../services/esquema_service.dart';
 import '../../services/auth_storage.dart';
 import '../../utils/date_formatter.dart';
@@ -74,7 +75,7 @@ class _MinhasSolicitacoesScreenState extends State<MinhasSolicitacoesScreen> {
       if (mounted) {
         setState(() {
           _isLoading = false;
-          _errorMessage = 'Erro de conexão: $e';
+          _errorMessage = ApiErrorHelper.formatarErroRede(e);
         });
       }
     }

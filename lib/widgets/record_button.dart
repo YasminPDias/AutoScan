@@ -37,7 +37,11 @@ class _RecordButtonState extends State<RecordButton> {
         setState(() => _recording = true);
       } catch (e) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Falha ao iniciar microfone: $e')),
+          const SnackBar(
+            content: Text(
+              'Não foi possível acessar o microfone. Verifique a permissão do navegador ou aparelho.',
+            ),
+          ),
         );
       }
     }
