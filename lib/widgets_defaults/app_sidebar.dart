@@ -262,7 +262,7 @@ class _AppSidebarState extends State<AppSidebar> {
                             context,
                             icon: Icons.electrical_services_outlined,
                             activeIcon: Icons.electrical_services,
-                            label: 'Atend. Esquemas',
+                            label: 'Atendimento Esquemas',
                             route: '/chat-history',
                             arguments: const {'tipo': 'ESQUEMA_ELETRICO'},
                             isSelected: isEsqAtendimento,

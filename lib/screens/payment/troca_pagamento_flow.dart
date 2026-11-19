@@ -669,6 +669,7 @@ class TrocaPagamentoFlow {
                       countryCode: 'BR',
                       enablePostalCode: false,
                       style: CardFormStyle(
+                        backgroundColor: Colors.white,
                         borderColor: AppColors.divider,
                         borderRadius: 12,
                         borderWidth: 1,

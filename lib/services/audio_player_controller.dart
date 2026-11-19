@@ -1,5 +1,6 @@
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
+import 'ios_native_audio_recorder.dart';
 import 'logger_service.dart';
 
 /// Um unico AudioPlayer para a tela inteira.
@@ -30,21 +31,81 @@ class AudioPlayerController extends ChangeNotifier {
   AudioPlayerController() {
     _player.onPlayerStateChanged.listen((s) {
       _tocando = s == PlayerState.playing;
+      IosNativeAudioRecorder.addFlutterLog(
+        'DART-PLAYER-STATE',
+        'state=${s.name} msgId=$_mensagemId duracao=${_duracao.inMilliseconds}ms',
+      );
+      if (_tocando && _duracao == Duration.zero) {
+        _atualizarDuracaoSeNecessario();
+      }
       _notificar();
     });
     _player.onDurationChanged.listen((d) {
-      _duracao = d;
-      _notificar();
+      IosNativeAudioRecorder.addFlutterLog(
+        'DART-PLAYER-DUR',
+        'onDurationChanged=${d.inMilliseconds}ms msgId=$_mensagemId',
+      );
+      if (d > Duration.zero) {
+        _duracao = d;
+        _notificar();
+      }
     });
     _player.onPositionChanged.listen((p) {
       _posicao = p;
+      if (_duracao == Duration.zero && p > Duration.zero) {
+        _atualizarDuracaoSeNecessario();
+      }
       _notificar();
     });
     _player.onPlayerComplete.listen((_) {
+      IosNativeAudioRecorder.addFlutterLog(
+        'DART-PLAYER-DONE',
+        'onPlayerComplete msgId=$_mensagemId',
+      );
       _tocando = false;
       _posicao = Duration.zero;
       _notificar();
     });
+    _player.onLog.listen(
+      (msg) {
+        IosNativeAudioRecorder.addFlutterLog('DART-PLAYER-LOG', msg);
+      },
+      onError: (Object err) {
+        IosNativeAudioRecorder.addFlutterLog('DART-PLAYER-ERR', '$err');
+      },
+    );
+  }
+
+  Future<void> _atualizarDuracaoSeNecessario() async {
+    try {
+      final d = await _player.getDuration();
+      if (d != null && d > Duration.zero && _duracao == Duration.zero) {
+        _duracao = d;
+        IosNativeAudioRecorder.addFlutterLog(
+          'DART-PLAYER-GETDUR',
+          'getDuration()=${d.inMilliseconds}ms',
+        );
+        _notificar();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _configurarSessaoPlayback() async {
+    if (kIsWeb) return;
+    try {
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        await IosNativeAudioRecorder().activatePlaybackSession();
+      } else {
+        await _player.setAudioContext(
+          AudioContext(
+            iOS: AudioContextIOS(
+              category: AVAudioSessionCategory.playback,
+              options: const {},
+            ),
+          ),
+        );
+      }
+    } catch (_) {}
   }
 
   /// [obterUrl] e chamado de forma preguicosa: se o SAS tiver expirado, o
@@ -60,6 +121,7 @@ class AudioPlayerController extends ChangeNotifier {
     }
 
     if (_mensagemId == mensagemId && !_tocando && _posicao > Duration.zero) {
+      await _configurarSessaoPlayback();
       await _player.resume();
       return;
     }
@@ -67,12 +129,25 @@ class AudioPlayerController extends ChangeNotifier {
     _mensagemId = mensagemId;
     _posicao = Duration.zero;
     _duracao = Duration.zero;
+    if (kDebugMode) {
+      IosNativeAudioRecorder.lastUploadedAudioUrl = url;
+    }
+    IosNativeAudioRecorder.addFlutterLog(
+      'DART-PLAY-START',
+      'alternar play msgId=$mensagemId url=${IosNativeAudioRecorder.sanitizeUrlForLog(url)}',
+    );
     _notificar();
 
     try {
+      await _configurarSessaoPlayback();
       await _player.play(UrlSource(url));
+      await _atualizarDuracaoSeNecessario();
     } catch (e) {
       loggerService.w('audio falhou, tentando renovar URL: $e');
+      IosNativeAudioRecorder.addFlutterLog(
+        'DART-PLAY-FAIL-1',
+        'Erro play URL inicial: $e',
+      );
 
       // TTL do SAS para audio e de 30 min. Com a tela aberta por mais tempo,
       // a URL congelada em memoria expira.
@@ -85,9 +160,18 @@ class AudioPlayerController extends ChangeNotifier {
       }
 
       try {
+        if (kDebugMode) {
+          IosNativeAudioRecorder.lastUploadedAudioUrl = nova;
+        }
+        await _configurarSessaoPlayback();
         await _player.play(UrlSource(nova));
+        await _atualizarDuracaoSeNecessario();
       } catch (e2) {
         loggerService.e('audio indisponivel: $e2');
+        IosNativeAudioRecorder.addFlutterLog(
+          'DART-PLAY-FAIL-2',
+          'Erro play URL renovada: $e2',
+        );
         _mensagemId = null;
         _tocando = false;
         _notificar();

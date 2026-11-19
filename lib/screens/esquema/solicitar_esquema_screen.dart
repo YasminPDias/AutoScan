@@ -12,6 +12,7 @@ import '../../services/esquema_service.dart';
 import '../../services/chat_service.dart';
 import '../../services/auth_storage.dart';
 import '../../services/logger_service.dart';
+import '../../widgets_defaults/app_menu_button.dart';
 
 class SolicitarEsquemaScreen extends StatefulWidget {
   const SolicitarEsquemaScreen({super.key});
@@ -51,6 +52,8 @@ class _SolicitarEsquemaScreenState extends State<SolicitarEsquemaScreen> {
   }
 
   Future<void> _escolherOrigemImagem() async {
+    FocusScope.of(context).unfocus();
+
     final origem = await showModalBottomSheet<ImageSource>(
       context: context,
       backgroundColor: Colors.white,
@@ -76,6 +79,10 @@ class _SolicitarEsquemaScreenState extends State<SolicitarEsquemaScreen> {
     );
 
     if (origem == null) return;
+    if (origem == ImageSource.camera) {
+      await Future.delayed(const Duration(milliseconds: 300));
+    }
+    if (!mounted) return;
     await _selecionarFoto(origem);
   }
 
@@ -540,17 +547,15 @@ class _SolicitarEsquemaScreenState extends State<SolicitarEsquemaScreen> {
   Widget build(BuildContext context) {
     return DesktopLayout(
       currentRoute: '/solicitar-esquema',
-      title: context.isDesktop ? '' : 'Solicitar Esquema',
-      showAppBar: !context.isDesktop,
+      title: '',
+      showAppBar: false,
       child: Scaffold(
         backgroundColor: AppColors.background,
         appBar: context.isDesktop
             ? null
             : AppBar(
                 title: const Text('Solicitar Esquema'),
-                backgroundColor: Colors.white,
-                foregroundColor: AppColors.textPrimary,
-                elevation: 0,
+                leading: const AppMenuButton.backOrHome(),
               ),
         body: Stack(
           children: [

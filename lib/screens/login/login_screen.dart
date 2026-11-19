@@ -6,6 +6,7 @@ import 'dart:convert';
 import '../../theme/app_colors.dart';
 import '../../utils/responsive.dart';
 import '../../utils/api_error_helper.dart';
+import '../../utils/profile_photo_helper.dart';
 import '../../services/auth_service.dart';
 import '../../services/auth_storage.dart';
 import '../../services/socket_service.dart';
@@ -150,16 +151,20 @@ class _LoginScreenState extends State<LoginScreen> {
                   ?.toString();
         }
 
-        String? fotoPerfil = (result['fotoPerfil'] ?? '').toString().trim();
-        if (fotoPerfil.isEmpty) {
+        final rawLoginPhoto = (result['fotoPerfil'] ?? '').toString().trim();
+        String? fotoPerfil = ProfilePhotoHelper.isRenderable(rawLoginPhoto)
+            ? rawLoginPhoto
+            : null;
+        if (fotoPerfil == null) {
           final claimPhoto =
               (jwtPayload?['fotoPerfil'] ??
                       jwtPayload?['picture'] ??
                       jwtPayload?['avatar'])
-                  ?.toString();
-          fotoPerfil = claimPhoto == null || claimPhoto.trim().isEmpty
-              ? null
-              : claimPhoto.trim();
+                  ?.toString()
+                  .trim();
+          if (ProfilePhotoHelper.isRenderable(claimPhoto)) {
+            fotoPerfil = claimPhoto;
+          }
         }
 
         String userRole = (result['funcao'] ?? '').toString().trim();
@@ -228,7 +233,9 @@ class _LoginScreenState extends State<LoginScreen> {
             final fullPhoto = (fullProfile['fotoPerfil'] ?? '')
                 .toString()
                 .trim();
-            if (fullPhoto.isNotEmpty) fotoPerfil = fullPhoto;
+            if (ProfilePhotoHelper.isRenderable(fullPhoto)) {
+              fotoPerfil = fullPhoto;
+            }
 
             final fullRole = (fullProfile['funcao'] ?? '').toString().trim();
             if (fullRole.isNotEmpty) userRole = fullRole;
@@ -269,6 +276,11 @@ class _LoginScreenState extends State<LoginScreen> {
               final empresaStatus = d['empresaStatus']?.toString() ?? d['empresa']?['status']?.toString();
               final plano = d['plano']?.toString();
 
+              final resolvedPhoto = fotoPerfil ??
+                  (isSameUser && ProfilePhotoHelper.isRenderable(currentPhoto)
+                      ? currentPhoto
+                      : null);
+
               await AuthStorage.saveUser(
                 id: userId,
                 name: resolvedFullName.isNotEmpty
@@ -279,7 +291,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ? currentName
                           : null),
                 email: userEmail,
-                profilePhoto: fotoPerfil ?? (isSameUser ? currentPhoto : null),
+                profilePhoto: resolvedPhoto,
                 role: userRole.isNotEmpty ? userRole : null,
                 phone: userPhone.isNotEmpty ? userPhone : null,
                 memberSince: userMemberSince.isNotEmpty ? userMemberSince : null,
@@ -288,6 +300,9 @@ class _LoginScreenState extends State<LoginScreen> {
                 empresaStatus: empresaStatus,
                 plano: plano,
               );
+              if (resolvedPhoto == null) {
+                await AuthStorage.clearUserProfilePhoto();
+              }
             }
           }
         } catch (_) {}

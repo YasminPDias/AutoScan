@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
@@ -19,10 +20,12 @@ import '../../services/api_config.dart';
 import '../../services/logger_service.dart';
 import '../../services/websocket_service.dart';
 import '../../services/web_audio_recorder.dart';
+import '../../services/ios_native_audio_recorder.dart';
 import '../../services/chat_read_tracker.dart';
 import '../../services/atendimento_service.dart';
 import '../../services/audio_player_controller.dart';
 import '../../widgets/chat_midia_widgets.dart';
+import '../../widgets_defaults/app_menu_button.dart';
 import '../../widgets_defaults/network_avatar_image.dart';
 import '../../models/mensagem_model.dart';
 import '../../utils/date_formatter.dart';
@@ -58,9 +61,13 @@ class _ChatScreenState extends State<ChatScreen> {
   final ScrollController _scrollController = ScrollController();
   final ChatRealtimeService _realtimeService = ChatRealtimeService();
   final AudioRecorder _audioRecorder = AudioRecorder();
+  final IosNativeAudioRecorder _iosAudioRecorder = IosNativeAudioRecorder();
   final WebAudioRecorder _webAudioRecorder = WebAudioRecorder();
   final AudioPlayerController _audioController = AudioPlayerController();
   final ImagePicker _imagePicker = ImagePicker();
+
+  bool get _useIosNativeRecorder =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
   List<MensagemModel> _mensagens = [];
   final Map<String, _MidiaPendente> _midiasPendentes = {};
@@ -70,6 +77,7 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _isSending = false;
   bool _isUploadingImage = false;
   bool _isRecordingAudio = false;
+  bool _gravacaoIosPendenteOuAtiva = false;
   bool _isUploadingAudio = false;
   bool _isEncerrandoConversa = false;
   Timer? _recordingTimer;
@@ -700,6 +708,8 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
 
+    FocusScope.of(context).unfocus();
+
     final origem = await showModalBottomSheet<ImageSource>(
       context: context,
       builder: (ctx) => SafeArea(
@@ -721,7 +731,20 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
     );
 
-    if (origem != null) await _selecionarEEnviarImagem(origem);
+    if (origem != null) {
+      // No iOS, apresentar UIImagePickerController (câmera) enquanto o
+      // ModalBottomSheet ainda está animando o fechamento ou com sessão de
+      // áudio ativa pode deixar o preview da câmera preto.
+      if (origem == ImageSource.camera) {
+        await _audioController.parar();
+        if (_isRecordingAudio) {
+          await _cancelarGravacao();
+        }
+        await Future.delayed(const Duration(milliseconds: 300));
+      }
+      if (!mounted) return;
+      await _selecionarEEnviarImagem(origem);
+    }
   }
 
   Future<void> _selecionarEEnviarImagem(ImageSource origem) async {
@@ -772,16 +795,35 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<Uint8List> _comprimir(XFile arquivo) async {
     if (kIsWeb) return arquivo.readAsBytes();
 
-    final resultado = await FlutterImageCompress.compressWithFile(
-      arquivo.path,
-      minWidth: 1600,
-      minHeight: 1600,
-      quality: 85,
-      autoCorrectionAngle: true, // aplica orientação EXIF
-      format: CompressFormat.jpeg,
-    );
+    // O servidor responde 413 para uploads grandes. Reduz resolução/qualidade
+    // em etapas até caber em ~900 KB (ainda legível para etiqueta de ECU).
+    const limiteBytes = 900 * 1024;
+    const etapas = <List<int>>[
+      [1600, 80],
+      [1400, 70],
+      [1200, 60],
+      [1024, 50],
+    ];
 
-    return resultado ?? await arquivo.readAsBytes();
+    Uint8List? melhor;
+    for (final etapa in etapas) {
+      final resultado = await FlutterImageCompress.compressWithFile(
+        arquivo.path,
+        minWidth: etapa[0],
+        minHeight: etapa[0],
+        quality: etapa[1],
+        autoCorrectionAngle: true, // aplica orientação EXIF
+        format: CompressFormat.jpeg,
+      );
+      if (resultado == null) continue;
+      melhor = resultado;
+      loggerService.d(
+        'compressão ${etapa[0]}px q${etapa[1]} → ${resultado.length} bytes',
+      );
+      if (resultado.length <= limiteBytes) break;
+    }
+
+    return melhor ?? await arquivo.readAsBytes();
   }
 
   // ─── áudio ────────────────────────────────────────────────────────────────
@@ -808,18 +850,47 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_conversaId == null || _token == null || _isUploadingAudio) return;
 
     try {
+      await _audioController.parar();
+
       if (kIsWeb) {
         await _webAudioRecorder.start();
+      } else if (_useIosNativeRecorder) {
+        final hasPermission = await _iosAudioRecorder.hasPermission();
+        if (!hasPermission) {
+          _mostrarErro('Permissão de microfone negada.');
+          return;
+        }
+        if (await _iosAudioRecorder.isRecording()) {
+          await _iosAudioRecorder.cancel();
+        }
+        final dir = await getTemporaryDirectory();
+        if (!mounted) return;
+        _gravacaoIosPendenteOuAtiva = true;
+        await _iosAudioRecorder.start(
+          path: '${dir.path}/audio_${_uuid.v4()}.m4a',
+        );
+        if (!mounted) {
+          _gravacaoIosPendenteOuAtiva = false;
+          unawaited(_iosAudioRecorder.cancel().catchError((_) {}));
+          return;
+        }
       } else {
         final hasPermission = await _audioRecorder.hasPermission();
         if (!hasPermission) {
           _mostrarErro('Permissão de microfone negada.');
           return;
         }
+        if (await _audioRecorder.isRecording()) {
+          await _audioRecorder.cancel();
+        }
         final dir = await getTemporaryDirectory();
         await _audioRecorder.start(
-          // AAC: o iOS não decodifica Opus/WebM.
-          const RecordConfig(encoder: AudioEncoder.aacLc),
+          const RecordConfig(
+            encoder: AudioEncoder.aacLc,
+            numChannels: 1,
+            bitRate: 64000,
+            sampleRate: 44100,
+          ),
           path: '${dir.path}/audio_${_uuid.v4()}.m4a',
         );
       }
@@ -829,6 +900,7 @@ class _ChatScreenState extends State<ChatScreen> {
         _iniciarTimerGravacao();
       }
     } catch (e) {
+      _gravacaoIosPendenteOuAtiva = false;
       loggerService.e('falha ao iniciar gravação: $e');
       _mostrarErro('Não foi possível iniciar a gravação.');
     }
@@ -837,8 +909,24 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _pararEEnviarAudio() async {
     _pararTimerGravacao();
 
-    final Uint8List? webBytes = kIsWeb ? await _webAudioRecorder.stop() : null;
-    final path = kIsWeb ? null : await _audioRecorder.stop();
+    Uint8List? webBytes;
+    String? path;
+    try {
+      if (kIsWeb) {
+        webBytes = await _webAudioRecorder.stop();
+      } else if (_useIosNativeRecorder) {
+        path = await _iosAudioRecorder.stop();
+      } else {
+        path = await _audioRecorder.stop();
+      }
+    } catch (e) {
+      loggerService.e('Erro ao finalizar gravação de áudio: $e');
+      if (mounted) setState(() => _isRecordingAudio = false);
+      _mostrarErro('Gravação muito curta ou vazia. Tente novamente.');
+      return;
+    } finally {
+      _gravacaoIosPendenteOuAtiva = false;
+    }
 
     if (mounted) setState(() => _isRecordingAudio = false);
     if ((path == null && webBytes == null) ||
@@ -852,14 +940,26 @@ class _ChatScreenState extends State<ChatScreen> {
       bytes = webBytes!;
     } else {
       try {
-        final file = File(path!);
+        final normalizedPath = path!.startsWith('file://')
+            ? Uri.parse(path).toFilePath()
+            : path;
+        final file = File(normalizedPath);
         bytes = await file.readAsBytes();
-        await file.delete();
+        if (await file.exists()) {
+          await file.delete();
+        }
       } catch (e) {
         loggerService.e('Erro ao ler áudio: $e');
         _mostrarErro('Não foi possível ler a gravação.');
         return;
       }
+    }
+
+    // Um cabeçalho .m4a sem frames de áudio tem 28 bytes; valida > 256 bytes
+    // para nunca enviar arquivo mudo/sem duração.
+    if (bytes.length <= 256) {
+      _mostrarErro('Gravação muito curta ou vazia. Tente novamente.');
+      return;
     }
 
     setState(() => _isUploadingAudio = true);
@@ -877,11 +977,16 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _cancelarGravacao() async {
     _pararTimerGravacao();
-    if (kIsWeb) {
-      await _webAudioRecorder.cancel();
-    } else {
-      await _audioRecorder.cancel();
-    }
+    _gravacaoIosPendenteOuAtiva = false;
+    try {
+      if (kIsWeb) {
+        await _webAudioRecorder.cancel();
+      } else if (_useIosNativeRecorder) {
+        await _iosAudioRecorder.cancel();
+      } else {
+        await _audioRecorder.cancel();
+      }
+    } catch (_) {}
     if (mounted) setState(() => _isRecordingAudio = false);
   }
 
@@ -1069,20 +1174,9 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   PreferredSizeWidget _buildAppBar() {
-    final online = _atendentesOnlineCount > 0;
-
     return AppBar(
       title: const Text('Chat'),
-      leading: IconButton(
-        icon: const Icon(Icons.arrow_back),
-        onPressed: () {
-          if (Navigator.canPop(context)) {
-            Navigator.pop(context);
-          } else {
-            Navigator.pushReplacementNamed(context, '/home');
-          }
-        },
-      ),
+      leading: const AppMenuButton.backOrHome(),
     );
   }
 
@@ -1700,12 +1794,17 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
-    ChatReadTracker.setConversaAberta(null);
+    ChatReadTracker.limparConversaAbertaSeIgual(_conversaId);
     _scrollController.removeListener(_onScroll);
     _realtimeService.stop();
     _messageController.dispose();
     _scrollController.dispose();
     _recordingTimer?.cancel();
+    if (_useIosNativeRecorder &&
+        (_isRecordingAudio || _gravacaoIosPendenteOuAtiva)) {
+      _gravacaoIosPendenteOuAtiva = false;
+      _iosAudioRecorder.cancel();
+    }
     _audioRecorder.dispose();
     _audioController.dispose();
     _midiasPendentes.clear();

@@ -1,6 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:http/http.dart' as http;
@@ -30,6 +31,13 @@ class PushService {
   PushService._internal();
 
   String? _tokenAtual;
+  StreamSubscription<RemoteMessage>? _onMessageSub;
+  StreamSubscription<RemoteMessage>? _onMessageOpenedAppSub;
+  StreamSubscription<String>? _onTokenRefreshSub;
+  bool _initialMessageChecked = false;
+  final Set<String> _mensagensAbertasIds = <String>{};
+  String? _ultimaConversaAbertaId;
+  DateTime? _ultimoToqueEm;
 
   Future<bool> checarPermissao() async {
     try {
@@ -58,13 +66,16 @@ class PushService {
   }
 
   Future<void> inicializar() async {
-    // Registra listeners de recebimento de mensagens e cliques imediatamente
-    FirebaseMessaging.onMessage.listen((message) {
+    // Cancela assinaturas anteriores caso inicializar() seja chamado mais de uma
+    // vez (ex.: boot + login + solicitarPermissao), evitando empilhar N telas de /chat.
+    await _onMessageSub?.cancel();
+    _onMessageSub = FirebaseMessaging.onMessage.listen((message) {
       loggerService.i('Push recebido em foreground: ${message.data}');
       _tratarPushEmForeground(message);
     });
 
-    FirebaseMessaging.onMessageOpenedApp.listen(_tratarToque);
+    await _onMessageOpenedAppSub?.cancel();
+    _onMessageOpenedAppSub = FirebaseMessaging.onMessageOpenedApp.listen(_tratarToque);
 
     // Executa a solicitação de permissão e o registro do token em segundo plano
     // para nunca bloquear a inicialização ou o fluxo de login
@@ -84,8 +95,12 @@ class PushService {
           ? await FirebaseMessaging.instance.getToken(vapidKey: ApiConfig.vapidKey)
           : await FirebaseMessaging.instance.getToken();
       _tokenAtual = token;
+      if (kDebugMode) {
+        debugPrint('FCM TOKEN: $token');
+      }
       if (token != null) await _registrarTokenNoBackend(token);
-      FirebaseMessaging.instance.onTokenRefresh.listen((novoToken) {
+      await _onTokenRefreshSub?.cancel();
+      _onTokenRefreshSub = FirebaseMessaging.instance.onTokenRefresh.listen((novoToken) {
         _tokenAtual = novoToken;
         _registrarTokenNoBackend(novoToken);
       });
@@ -93,20 +108,31 @@ class PushService {
       loggerService.w('Não foi possível obter/registrar o token FCM: $e');
     }
 
-    try {
-      final mensagemInicial = await FirebaseMessaging.instance.getInitialMessage();
-      if (mensagemInicial != null) _tratarToque(mensagemInicial);
-    } catch (e) {
-      loggerService.w('Não foi possível obter mensagem inicial do FCM: $e');
+    if (!_initialMessageChecked) {
+      _initialMessageChecked = true;
+      try {
+        final mensagemInicial = await FirebaseMessaging.instance.getInitialMessage();
+        if (mensagemInicial != null) _tratarToque(mensagemInicial);
+      } catch (e) {
+        loggerService.w('Não foi possível obter mensagem inicial do FCM: $e');
+      }
     }
   }
 
   void _tratarPushEmForeground(RemoteMessage message) {
-    final conversaId = message.data['conversaId'] as String?;
-    final titulo = message.data['titulo'] as String?;
-    final corpo = message.data['corpo'] as String?;
+    final conversaId = message.data['conversaId']?.toString();
+    final titulo = message.data['titulo']?.toString();
+    final corpo = message.data['corpo']?.toString();
 
-    if (conversaId != null) {
+    // Se o usuário já está com esta conversa aberta na tela, não precisa
+    // incrementar badge nem exibir toast para a própria conversa ativa.
+    if (conversaId != null &&
+        conversaId.isNotEmpty &&
+        ChatReadTracker.conversaAbertaId == conversaId) {
+      return;
+    }
+
+    if (conversaId != null && conversaId.isNotEmpty) {
       ChatReadTracker.incrementar(conversaId);
     }
 
@@ -150,13 +176,10 @@ class PushService {
           titulo: titulo,
           corpo: corpo,
           conversaId: conversaId,
-          onVerPressed: conversaId != null
+          onVerPressed: (conversaId != null && conversaId.isNotEmpty)
               ? () {
                   scaffoldMessengerKey.currentState?.clearSnackBars();
-                  navigatorKey.currentState?.pushNamed(
-                    '/chat',
-                    arguments: {'conversaId': conversaId},
-                  );
+                  _abrirConversaDoPush(conversaId);
                 }
               : null,
           onDismiss: () => scaffoldMessengerKey.currentState?.clearSnackBars(),
@@ -166,10 +189,44 @@ class PushService {
   }
 
   void _tratarToque(RemoteMessage message) {
-    final conversaId = message.data['conversaId'];
-    if (conversaId != null) {
-      navigatorKey.currentState?.pushNamed('/chat', arguments: {'conversaId': conversaId});
+    final msgId = message.messageId;
+    if (msgId != null && msgId.isNotEmpty) {
+      if (!_mensagensAbertasIds.add(msgId)) return;
     }
+    final conversaId = message.data['conversaId']?.toString();
+    if (conversaId != null && conversaId.isNotEmpty) {
+      _abrirConversaDoPush(conversaId);
+    }
+  }
+
+  void _abrirConversaDoPush(String conversaId) {
+    final agora = DateTime.now();
+    if (_ultimaConversaAbertaId == conversaId &&
+        _ultimoToqueEm != null &&
+        agora.difference(_ultimoToqueEm!).inMilliseconds < 1500) {
+      return;
+    }
+    _ultimaConversaAbertaId = conversaId;
+    _ultimoToqueEm = agora;
+
+    // Se já está visualizando exatamente esta conversa, não empilha outra tela igual
+    if (ChatReadTracker.conversaAbertaId == conversaId) {
+      return;
+    }
+
+    // Se já está em outra conversa no /chat, substitui em vez de empilhar várias
+    if (ChatReadTracker.conversaAbertaId != null) {
+      navigatorKey.currentState?.pushReplacementNamed(
+        '/chat',
+        arguments: {'conversaId': conversaId},
+      );
+      return;
+    }
+
+    navigatorKey.currentState?.pushNamed(
+      '/chat',
+      arguments: {'conversaId': conversaId},
+    );
   }
 
   /// Chama isso no logout, ANTES de limpar o token de autenticação salvo

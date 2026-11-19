@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../theme/app_colors.dart';
 import '../../layouts/desktop_layout.dart';
+import '../../widgets_defaults/app_menu_button.dart';
 import '../../utils/responsive.dart';
 import '../../utils/api_error_helper.dart';
 import '../../services/diagnostic_service.dart';
@@ -124,16 +125,7 @@ class _DiagnosticResultScreenState extends State<DiagnosticResultScreen> {
             ? null
             : AppBar(
                 title: const Text('Resultado'),
-                leading: IconButton(
-                  icon: const Icon(Icons.arrow_back),
-                  onPressed: () {
-                    if (Navigator.canPop(context)) {
-                      Navigator.pop(context);
-                    } else {
-                      Navigator.pushReplacementNamed(context, '/home');
-                    }
-                  },
-                ),
+                leading: const AppMenuButton.backOrHome(),
               ),
         body: SingleChildScrollView(
           padding: EdgeInsets.all(context.isDesktop ? 40 : 20),

@@ -542,7 +542,12 @@ class _ModalMembrosEmpresaState extends State<_ModalMembrosEmpresa> {
 
   @override
   Widget build(BuildContext context) {
+    final compacto = MediaQuery.of(context).size.width < 500;
     return Dialog(
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: compacto ? 12 : 40,
+        vertical: 24,
+      ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 650, maxHeight: 600),
@@ -550,7 +555,9 @@ class _ModalMembrosEmpresaState extends State<_ModalMembrosEmpresa> {
           children: [
             // Cabeçalho do modal
             Container(
-              padding: const EdgeInsets.all(20),
+              padding: compacto
+                  ? const EdgeInsets.fromLTRB(14, 12, 6, 12)
+                  : const EdgeInsets.all(20),
               decoration: const BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
@@ -558,30 +565,40 @@ class _ModalMembrosEmpresaState extends State<_ModalMembrosEmpresa> {
               ),
               child: Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryRed.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(8),
+                  if (!compacto) ...[
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryRed.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Icon(Icons.people, color: AppColors.primaryRed),
                     ),
-                    child: const Icon(Icons.people, color: AppColors.primaryRed),
-                  ),
-                  const SizedBox(width: 12),
+                    const SizedBox(width: 12),
+                  ],
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           'Funcionários / Membros',
-                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: compacto ? 16 : 18,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                         Text(
                           widget.razaoSocial,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
                         ),
                       ],
                     ),
                   ),
+                  const SizedBox(width: 8),
                   ElevatedButton.icon(
                     onPressed: _abrirModalAdicionarFuncionario,
                     icon: const Icon(Icons.person_add, size: 16, color: Colors.white),
@@ -592,9 +609,10 @@ class _ModalMembrosEmpresaState extends State<_ModalMembrosEmpresa> {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  SizedBox(width: compacto ? 0 : 8),
                   IconButton(
                     icon: const Icon(Icons.close),
+                    visualDensity: compacto ? VisualDensity.compact : null,
                     onPressed: () => Navigator.pop(context),
                   ),
                 ],

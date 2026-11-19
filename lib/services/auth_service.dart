@@ -10,6 +10,7 @@ import 'push_service.dart';
 import 'socket_service.dart';
 import 'chat_read_tracker.dart';
 import '../utils/api_error_helper.dart';
+import '../utils/profile_photo_helper.dart';
 
 class AuthService {
   static String _pickString(Map<String, dynamic> source, List<String> keys) {
@@ -262,12 +263,15 @@ class AuthService {
     required String token,
     String? userId,
     String? email,
+    bool tentarListaGeral = true,
   }) async {
     final paths = <String>[];
     if (userId != null && userId.trim().isNotEmpty) {
       paths.add('/usuario/${userId.trim()}');
     }
-    paths.add('/usuario');
+    if (tentarListaGeral) {
+      paths.add('/usuario');
+    }
 
     for (final path in paths) {
       try {
@@ -513,19 +517,16 @@ class AuthService {
             userMap.isNotEmpty ? userMap : decoded,
             ['fotoPerfil', 'profilePhoto', 'avatar', 'picture', 'foto'],
           );
-          if (extracted.isNotEmpty) {
+          if (ProfilePhotoHelper.isRenderable(extracted)) {
             newPhoto = extracted;
           }
         }
       } catch (_) {}
 
-      if ((newPhoto == null || newPhoto.isEmpty) &&
-          hasArquivo &&
-          fotoPerfilArquivoBytes != null) {
+      if ((newPhoto == null || newPhoto.isEmpty) && hasArquivo) {
         newPhoto = base64Encode(fotoPerfilArquivoBytes);
       } else if ((newPhoto == null || newPhoto.isEmpty) &&
-          fotoPerfil != null &&
-          fotoPerfil.isNotEmpty) {
+          ProfilePhotoHelper.isRenderable(fotoPerfil)) {
         newPhoto = fotoPerfil;
       }
 
@@ -535,6 +536,7 @@ class AuthService {
         phone: telefone,
         profilePhoto: newPhoto,
       );
+      AuthStorage.notificarAtualizacao();
 
       return {'success': true};
     } else {

@@ -30,6 +30,7 @@ class ChatReadTracker {
   // ID da conversa que o usuário está visualizando no momento.
   // Impede que eventos em tempo real marquem a conversa ativa como não lida.
   static String? _conversaAbertaId;
+  static String? get conversaAbertaId => _conversaAbertaId;
 
   static int _meusAtendimentosCount = 0;
   static bool get temMeusAtendimentos => _meusAtendimentosCount > 0;
@@ -60,6 +61,14 @@ class ChatReadTracker {
     _conversaAbertaId = conversaId;
     if (conversaId != null) {
       markRead(conversaId);
+    }
+  }
+
+  /// Limpa a conversa aberta apenas se ainda corresponder à tela que está
+  /// sendo descartada (evita apagar a nova conversa durante `pushReplacement`).
+  static void limparConversaAbertaSeIgual(String? conversaId) {
+    if (conversaId != null && _conversaAbertaId == conversaId) {
+      _conversaAbertaId = null;
     }
   }
 

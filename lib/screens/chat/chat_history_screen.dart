@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../theme/app_colors.dart';
 import '../../layouts/desktop_layout.dart';
+import '../../widgets_defaults/app_menu_button.dart';
 import '../../utils/responsive.dart';
 import '../../utils/api_error_helper.dart';
 import '../../services/chat_service.dart';
@@ -253,19 +254,16 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
       showAppBar: false,
       child: Scaffold(
         backgroundColor: AppColors.background,
-        appBar: context.isDesktop ? null : AppBar(
-          title: Text(_tipoFila == 'ESQUEMA_ELETRICO' ? 'Atend. Esquemas' : 'Atendimentos'),
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back),
-            onPressed: () {
-              if (Navigator.canPop(context)) {
-                Navigator.pop(context);
-              } else {
-                Navigator.pushReplacementNamed(context, '/home');
-              }
-            },
-          ),
-        ),
+        appBar: context.isDesktop
+            ? null
+            : AppBar(
+                title: Text(
+                  _tipoFila == 'ESQUEMA_ELETRICO'
+                      ? 'Atend. Esquemas'
+                      : 'Atendimentos',
+                ),
+                leading: const AppMenuButton(),
+              ),
         body: Column(
           children: [
             Container(
@@ -465,10 +463,10 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
       const SizedBox(width: 12),
       Text(
         _tipoFila == 'ESQUEMA_ELETRICO'
-            ? 'Atend. Esquema Elétrico'
-            : 'Atendimentos',
+            ? 'Esquema Elétrico'
+            : 'Diagnósticos',
         style: const TextStyle(
-          fontSize: 22,
+          fontSize: 20,
           fontWeight: FontWeight.bold,
           color: AppColors.textPrimary,
         ),

@@ -48,6 +48,8 @@ class _AguardandoPagamentoScreenState extends State<AguardandoPagamentoScreen> {
 
   ResultadoAssinatura get r => widget.resultado;
   bool get _ehPix => r.metodoPagamento == MetodoPagamento.pix;
+  bool get _ehCartao => r.metodoPagamento == MetodoPagamento.cartao;
+  bool get _ehBoleto => r.metodoPagamento == MetodoPagamento.boleto;
 
   @override
   void initState() {
@@ -98,9 +100,14 @@ class _AguardandoPagamentoScreenState extends State<AguardandoPagamentoScreen> {
     _contador = Timer.periodic(const Duration(seconds: 1), (_) => tick());
   }
 
-  /// 14.7 Polling: consulte a cada 3 segundos enquanto o PIX estiver pendente
+  /// 14.7 Polling: consulte a cada 3 segundos enquanto o PIX/Cartão estiver pendente
   void _iniciarPolling() {
-    final intervalo = _ehPix ? const Duration(seconds: 3) : const Duration(seconds: 15);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _verificar(silencioso: true);
+    });
+    final intervalo = (_ehPix || _ehCartao)
+        ? const Duration(seconds: 3)
+        : const Duration(seconds: 15);
     _polling = Timer.periodic(intervalo, (_) => _verificar(silencioso: true));
   }
 
@@ -163,10 +170,14 @@ class _AguardandoPagamentoScreenState extends State<AguardandoPagamentoScreen> {
 
         if (!silencioso) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Pagamento ainda não identificado. Aguardando confirmação do banco...'),
+            SnackBar(
+              content: Text(
+                _ehCartao
+                    ? 'Assinatura ainda em processamento. Aguarde alguns instantes e tente novamente.'
+                    : 'Pagamento ainda não identificado. Aguardando confirmação do banco...',
+              ),
               behavior: SnackBarBehavior.floating,
-              duration: Duration(seconds: 3),
+              duration: const Duration(seconds: 3),
             ),
           );
         }
@@ -310,7 +321,11 @@ class _AguardandoPagamentoScreenState extends State<AguardandoPagamentoScreen> {
       child: Scaffold(
         backgroundColor: AppColors.background,
         appBar: AppBar(
-          title: Text(_ehPix ? 'Pagamento via PIX' : 'Aguardando Pagamento'),
+          title: Text(
+            _ehPix
+                ? 'Pagamento via PIX'
+                : (_ehCartao ? 'Confirmando Pagamento' : 'Aguardando Pagamento'),
+          ),
           leading: IconButton(
             icon: const Icon(Icons.arrow_back),
             onPressed: () => Navigator.pop(context, false),
@@ -357,6 +372,12 @@ class _AguardandoPagamentoScreenState extends State<AguardandoPagamentoScreen> {
       cor = AppColors.primaryRed;
       titulo = _mensagemFalha ?? 'Cobrança não concluída';
       subtitulo = 'Gere uma nova cobrança ou escolha outra forma de pagamento.';
+    } else if (_ehCartao) {
+      icone = Icons.credit_card_rounded;
+      cor = AppColors.primaryRed;
+      titulo = 'Confirmando pagamento no cartão';
+      subtitulo =
+          'Estamos sincronizando a ativação da sua assinatura. Isso leva apenas alguns instantes.';
     } else {
       icone = _ehPix ? Icons.pix_rounded : Icons.schedule_rounded;
       cor = const Color(0xFF00BFA5);
@@ -634,11 +655,13 @@ class _AguardandoPagamentoScreenState extends State<AguardandoPagamentoScreen> {
         ),
       ],
 
-      // 14.5: 5. Instruções de pagamento
-      const SizedBox(height: 20),
-      _buildInstrucoes(),
+      // 14.5: 5. Instruções de pagamento (somente PIX)
+      if (_ehPix) ...[
+        const SizedBox(height: 20),
+        _buildInstrucoes(),
+      ],
 
-      if (link != null && link.isNotEmpty) ...[
+      if ((_ehPix || _ehBoleto) && link != null && link.isNotEmpty) ...[
         const SizedBox(height: 12),
         OutlinedButton.icon(
           onPressed: () => _abrirLink(link),
@@ -679,7 +702,9 @@ class _AguardandoPagamentoScreenState extends State<AguardandoPagamentoScreen> {
                 Text(
                   _ehPix
                       ? 'Consultando compensação automaticamente...'
-                      : 'Aguardando compensação bancária...',
+                      : (_ehCartao
+                          ? 'Sincronizando ativação da sua assinatura...'
+                          : 'Aguardando compensação bancária...'),
                   style: const TextStyle(
                     color: AppColors.textSecondary,
                     fontSize: 13,
@@ -697,9 +722,11 @@ class _AguardandoPagamentoScreenState extends State<AguardandoPagamentoScreen> {
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Text(
-                      'Já realizei o pagamento — verificar agora',
-                      style: TextStyle(
+                  : Text(
+                      _ehCartao
+                          ? 'Verificar ativação agora'
+                          : 'Já realizei o pagamento — verificar agora',
+                      style: const TextStyle(
                         color: AppColors.primaryRed,
                         fontWeight: FontWeight.w600,
                       ),
@@ -709,29 +736,31 @@ class _AguardandoPagamentoScreenState extends State<AguardandoPagamentoScreen> {
         ),
       ),
 
-      // 14.5: 6. Botão para abandonar a cobrança (14.9)
-      const SizedBox(height: 16),
-      TextButton.icon(
-        onPressed: _abandonando ? null : _abandonarCobranca,
-        icon: _abandonando
-            ? const SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Icon(Icons.swap_horiz_rounded, size: 18, color: AppColors.textSecondary),
-        label: const Text(
-          'Escolher outro método de pagamento',
-          style: TextStyle(color: AppColors.textSecondary, fontWeight: FontWeight.w500),
+      // 14.5: 6. Botão para abandonar a cobrança (14.9 - apenas PIX)
+      if (_ehPix) ...[
+        const SizedBox(height: 16),
+        TextButton.icon(
+          onPressed: _abandonando ? null : _abandonarCobranca,
+          icon: _abandonando
+              ? const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.swap_horiz_rounded, size: 18, color: AppColors.textSecondary),
+          label: const Text(
+            'Escolher outro método de pagamento',
+            style: TextStyle(color: AppColors.textSecondary, fontWeight: FontWeight.w500),
+          ),
         ),
-      ),
+      ],
 
       const SizedBox(height: 4),
       TextButton(
         onPressed: () => Navigator.pop(context, false),
-        child: const Text(
-          'Continuar e pagar depois',
-          style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+        child: Text(
+          _ehCartao ? 'Voltar' : 'Continuar e pagar depois',
+          style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
         ),
       ),
     ];

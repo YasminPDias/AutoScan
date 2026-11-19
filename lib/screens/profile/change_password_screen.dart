@@ -95,8 +95,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
   Widget build(BuildContext context) {
     return DesktopLayout(
       currentRoute: '/change-password',
-      title: 'Alterar Senha',
-      showAppBar: !context.isDesktop,
+      showAppBar: false,
       child: Container(
         color: AppColors.background,
         child: context.isDesktop
@@ -129,7 +128,12 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
         children: [
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(24),
+            padding: EdgeInsets.fromLTRB(
+              20,
+              MediaQuery.paddingOf(context).top + 12,
+              20,
+              12,
+            ),
             decoration: const BoxDecoration(
               color: AppColors.primaryRed,
               borderRadius: BorderRadius.only(

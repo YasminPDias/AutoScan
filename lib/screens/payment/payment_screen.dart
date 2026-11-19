@@ -511,39 +511,12 @@ class _PaymentScreenState extends State<PaymentScreen> {
                       erroModal = null;
                     }),
                   )
-                else if (defaultTargetPlatform == TargetPlatform.iOS)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: AppColors.divider),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: CardField(
-                      enablePostalCode: false,
-                      cursorColor: AppColors.primaryRed,
-                      style: const TextStyle(
-                        color: AppColors.textPrimary,
-                        fontSize: 16,
-                      ),
-                      decoration: const InputDecoration(
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                      ),
-                      onCardChanged: (d) => setSheet(() {
-                        tempCard = d;
-                        erroModal = null;
-                      }),
-                    ),
-                  )
                 else
                   CardFormField(
                     countryCode: 'BR',
                     enablePostalCode: false,
                     style: CardFormStyle(
+                      backgroundColor: Colors.white,
                       borderColor: AppColors.divider,
                       borderRadius: 12,
                       borderWidth: 1,
@@ -688,10 +661,9 @@ class _PaymentScreenState extends State<PaymentScreen> {
   Future<void> _tratarResultado(ResultadoAssinatura r) async {
     if (r.liberado) {
       if (_empresaId != null) {
-        setState(() => _isSubmitting = false);
-        await _abrirTelaAguardando(r);
+        await _aguardarAtivacao();
       } else {
-        _irParaProximaTela();
+        await _irParaProximaTela();
       }
       return;
     }
@@ -704,6 +676,12 @@ class _PaymentScreenState extends State<PaymentScreen> {
     if (r.aguardandoPagamento) {
       setState(() => _isSubmitting = false);
       await _abrirTelaAguardando(r);
+      return;
+    }
+
+    if (_metodoPagamento == MetodoPagamento.cartao &&
+        r.status == StatusAssinatura.pendente) {
+      await _aguardarAtivacao();
       return;
     }
 
@@ -753,6 +731,19 @@ class _PaymentScreenState extends State<PaymentScreen> {
             (_empresaId == null || status.empresaStatus == 'ATIVA');
         if (pronto) {
           _irParaProximaTela();
+          return;
+        }
+        if (status.status == StatusAssinatura.cancelada ||
+            status.status == StatusAssinatura.inadimplente) {
+          _paymentMethodId = null;
+          _setupIntentIdConfirmado = null;
+          _card = null;
+          setState(() => _isSubmitting = false);
+          _mostrarErro(
+            status.status == StatusAssinatura.cancelada
+                ? 'Esta cobrança foi cancelada. Tente novamente.'
+                : 'Pagamento não concluído ou recusado. Verifique o cartão e tente novamente.',
+          );
           return;
         }
       }

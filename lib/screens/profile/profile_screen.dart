@@ -1,15 +1,14 @@
 import 'package:autex/screens/payment/assinatura_store.dart';
 import 'package:flutter/material.dart';
-import 'dart:convert';
 import 'dart:typed_data';
 import '../../theme/app_colors.dart';
 import '../../layouts/desktop_layout.dart';
 import '../../utils/responsive.dart';
+import '../../utils/profile_photo_helper.dart';
 import '../../widgets_defaults/diagnostic_item.dart';
 import '../../services/auth_storage.dart';
 import '../../services/auth_service.dart';
 import '../../services/diagnostic_service.dart';
-import '../../services/api_config.dart';
 import '../../services/push_service.dart';
 import '../../widgets_defaults/network_avatar_image.dart';
 import '../../widgets_defaults/card_assinatura.dart';
@@ -190,66 +189,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  Uint8List? _decodePhotoBytes(String rawPhoto) {
-    try {
-      final normalized = rawPhoto.trim();
-      if (normalized.isEmpty) return null;
-
-      final commaIndex = normalized.indexOf(',');
-      final base64Part = normalized.startsWith('data:image') && commaIndex > -1
-          ? normalized.substring(commaIndex + 1)
-          : normalized;
-
-      return base64Decode(base64Part);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  String? _resolvePhotoUrl(String rawPhoto) {
-    final normalized = rawPhoto.trim();
-    if (normalized.isEmpty) return null;
-    final lower = normalized.toLowerCase();
-
-    final looksLikeImageFile =
-        lower.endsWith('.jpg') ||
-        lower.endsWith('.jpeg') ||
-        lower.endsWith('.png') ||
-        lower.endsWith('.webp');
-
-    if (normalized.startsWith('http://') || normalized.startsWith('https://')) {
-      return normalized;
-    }
-
-    final looksRelativePath =
-        normalized.startsWith('/') ||
-        normalized.startsWith('uploads/') ||
-        normalized.startsWith('images/') ||
-        normalized.startsWith('storage/') ||
-        normalized.contains('/uploads/') ||
-        normalized.contains('/images/');
-
-    if (looksLikeImageFile && !normalized.contains('/')) {
-      return '${ApiConfig.baseUrl}/uploads/$normalized';
-    }
-
-    if (!looksRelativePath) return null;
-    if (normalized.startsWith('/')) {
-      return '${ApiConfig.baseUrl}$normalized';
-    }
-
-    return '${ApiConfig.baseUrl}/$normalized';
-  }
-
   @override
   void initState() {
     super.initState();
     _loadUserData();
   }
 
-  Future<void> _loadUserData() async {
-    await AuthStorage.atualizarUsuarioDoServidor();
-    
+  Future<void> _aplicarDadosLocaisNaTela() async {
     final name = await AuthStorage.getUserName();
     final email = await AuthStorage.getUserEmail();
     final photo = await AuthStorage.getUserProfilePhoto();
@@ -258,27 +204,60 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final memberSince = await AuthStorage.getUserMemberSince();
     final notifEnabled = await pushService.checarPermissao();
 
-    Uint8List? photoBytes;
-    String? photoUrl;
-    if (photo != null && photo.trim().isNotEmpty) {
-      final normalized = photo.trim();
-      photoUrl = _resolvePhotoUrl(normalized);
-      photoBytes = photoUrl == null ? _decodePhotoBytes(normalized) : null;
+    final photoUrl = ProfilePhotoHelper.resolveUrl(photo);
+    final photoBytes =
+        photoUrl == null ? ProfilePhotoHelper.decodeBytes(photo) : null;
+
+    if (!mounted) return;
+    setState(() {
+      _userName = name ?? 'Usuário';
+      _userEmail = email ?? '';
+      _userRole = role ?? '';
+      _userPhone = phone ?? '';
+      _memberSince = memberSince ?? '';
+      _profilePhotoBytes = photoBytes;
+      _profilePhotoUrl = photoUrl;
+      _photoLoadFailed = false;
+      _notificationsEnabled = notifEnabled;
+    });
+  }
+
+  Future<void> _sincronizarFotoDoUsuario() async {
+    final token = await AuthStorage.getToken();
+    final userId = AuthStorage.getUserIdSync();
+    if (token == null ||
+        token.isEmpty ||
+        userId == null ||
+        userId.trim().isEmpty) {
+      return;
     }
 
-    if (mounted) {
-      setState(() {
-        _userName = name ?? 'Usuário';
-        _userEmail = email ?? '';
-        _userRole = role ?? '';
-        _userPhone = phone ?? '';
-        _memberSince = memberSince ?? '';
-        _profilePhotoBytes = photoBytes;
-        _profilePhotoUrl = photoUrl;
-        _photoLoadFailed = false;
-        _notificationsEnabled = notifEnabled;
-      });
+    final email = await AuthStorage.getUserEmail();
+    final fullProfile = await AuthService.buscarPerfilCompleto(
+      token: token,
+      userId: userId,
+      email: email,
+      tentarListaGeral: false,
+    );
+    if (fullProfile['success'] != true) return;
+
+    final fullPhoto = (fullProfile['fotoPerfil'] ?? '').toString().trim();
+    if (!ProfilePhotoHelper.isRenderable(fullPhoto)) return;
+
+    final currentPhoto = await AuthStorage.getUserProfilePhoto();
+    if (currentPhoto != fullPhoto) {
+      await AuthStorage.saveUser(profilePhoto: fullPhoto);
+      AuthStorage.notificarAtualizacao();
     }
+  }
+
+  Future<void> _loadUserData() async {
+    await _aplicarDadosLocaisNaTela();
+    await AuthStorage.atualizarUsuarioDoServidor();
+    if (!mounted) return;
+    await _sincronizarFotoDoUsuario();
+    if (!mounted) return;
+    await _aplicarDadosLocaisNaTela();
 
     await _loadRecentDiagnostics();
     // Sem await: o card aparece quando os dados chegarem, via
@@ -585,7 +564,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         children: [
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.only(top: 5, bottom: 24, left: 24, right: 14),
             decoration: const BoxDecoration(
               color: AppColors.primaryRed,
               borderRadius: BorderRadius.only(
@@ -596,16 +575,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: Column(
               children: [
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    IconButton(
-                      icon: const Icon(Icons.arrow_back, color: Colors.white),
-                      onPressed: () => Navigator.pushNamedAndRemoveUntil(
-                        context,
-                        '/home',
-                        (route) => false,
-                      ),
-                    ),
                     IconButton(
                       icon: const Icon(Icons.edit, color: Colors.white),
                       onPressed: () async {

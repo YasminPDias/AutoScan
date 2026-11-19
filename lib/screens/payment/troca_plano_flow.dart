@@ -333,15 +333,22 @@ class TrocaPlanoFlow {
                   }),
                 )
               else
-                SizedBox(
-                  height: 80,
-                  child: CardField(
-                    enablePostalCode: false,
-                    onCardChanged: (d) => setSheet(() {
-                      card = d;
-                      erroModal = null;
-                    }),
+                CardFormField(
+                  countryCode: 'BR',
+                  enablePostalCode: false,
+                  style: CardFormStyle(
+                    backgroundColor: Colors.white,
+                    borderColor: AppColors.divider,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    textColor: AppColors.textPrimary,
+                    placeholderColor: AppColors.textSecondary,
+                    cursorColor: AppColors.primaryRed,
                   ),
+                  onCardChanged: (d) => setSheet(() {
+                    card = d;
+                    erroModal = null;
+                  }),
                 ),
               if (erroModal != null) ...[
                 const SizedBox(height: 12),

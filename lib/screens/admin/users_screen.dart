@@ -201,19 +201,8 @@ class _UsersScreenState extends State<UsersScreen> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    DropdownButtonFormField<String>(
+                    _buildFuncaoDropdown(
                       value: funcaoSelecionada,
-                      decoration: const InputDecoration(
-                        labelText: 'Função / Perfil *',
-                        prefixIcon: Icon(Icons.badge),
-                      ),
-                      items: const [
-                        DropdownMenuItem(value: 'CLIENTE', child: Text('Cliente')),
-                        DropdownMenuItem(value: 'ASSISTENTE', child: Text('Assistente')),
-                        DropdownMenuItem(value: 'ADMIN', child: Text('Administrador')),
-                        DropdownMenuItem(value: 'ADMIN_EMPRESA', child: Text('Admin da Empresa')),
-                        DropdownMenuItem(value: 'FUNCIONARIO_EMPRESA', child: Text('Funcionário da Empresa')),
-                      ],
                       onChanged: (val) {
                         if (val != null) setModalState(() => funcaoSelecionada = val);
                       },
@@ -313,6 +302,53 @@ class _UsersScreenState extends State<UsersScreen> {
     );
   }
 
+  String _labelFuncao(String funcao) {
+    switch (funcao.trim().toUpperCase()) {
+      case 'ADMIN':
+        return 'Administrador';
+      case 'ASSISTENTE':
+        return 'Assistente';
+      case 'CLIENTE':
+        return 'Cliente';
+      case 'ADMIN_EMPRESA':
+      case 'EMPRESA_ADMIN':
+        return 'Admin da Empresa';
+      case 'FUNCIONARIO_EMPRESA':
+        return 'Funcionário da Empresa';
+      default:
+        return funcao;
+    }
+  }
+
+  Widget _buildFuncaoDropdown({
+    required String value,
+    required ValueChanged<String?> onChanged,
+  }) {
+    const funcoesPermitidas = ['ADMIN', 'ASSISTENTE', 'CLIENTE'];
+    final isFuncaoEspecial = !funcoesPermitidas.contains(value);
+    return DropdownButtonFormField<String>(
+      initialValue: value,
+      decoration: InputDecoration(
+        labelText: 'Função / Perfil *',
+        prefixIcon: const Icon(Icons.badge),
+        helperText: isFuncaoEspecial
+            ? 'Perfis empresariais/especiais são preservados na edição.'
+            : null,
+      ),
+      items: [
+        const DropdownMenuItem(value: 'CLIENTE', child: Text('Cliente')),
+        const DropdownMenuItem(value: 'ASSISTENTE', child: Text('Assistente')),
+        const DropdownMenuItem(value: 'ADMIN', child: Text('Administrador')),
+        if (isFuncaoEspecial)
+          DropdownMenuItem(
+            value: value,
+            child: Text(_labelFuncao(value)),
+          ),
+      ],
+      onChanged: isFuncaoEspecial ? null : onChanged,
+    );
+  }
+
   void _abrirDialogEditar(Map<String, dynamic> user) {
     final id = user['id']?.toString() ?? '';
     final nomeCtrl = TextEditingController(text: user['nome']?.toString() ?? '');
@@ -320,17 +356,9 @@ class _UsersScreenState extends State<UsersScreen> {
     final emailCtrl = TextEditingController(text: user['email']?.toString() ?? '');
     final senhaCtrl = TextEditingController();
     final telefoneCtrl = TextEditingController(text: user['telefone']?.toString() ?? '');
-    String funcaoSelecionada = (user['funcao']?.toString() ?? 'CLIENTE').toUpperCase();
-    const funcoesPermitidas = [
-      'ADMIN',
-      'ASSISTENTE',
-      'CLIENTE',
-      'ADMIN_EMPRESA',
-      'FUNCIONARIO_EMPRESA',
-    ];
-    if (!funcoesPermitidas.contains(funcaoSelecionada)) {
-      funcaoSelecionada = 'CLIENTE';
-    }
+    String funcaoSelecionada =
+        (user['funcao']?.toString() ?? 'CLIENTE').trim().toUpperCase();
+    if (funcaoSelecionada.isEmpty) funcaoSelecionada = 'CLIENTE';
     bool enviando = false;
 
     showDialog(
@@ -386,19 +414,8 @@ class _UsersScreenState extends State<UsersScreen> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    DropdownButtonFormField<String>(
+                    _buildFuncaoDropdown(
                       value: funcaoSelecionada,
-                      decoration: const InputDecoration(
-                        labelText: 'Função / Perfil *',
-                        prefixIcon: Icon(Icons.badge),
-                      ),
-                      items: const [
-                        DropdownMenuItem(value: 'CLIENTE', child: Text('Cliente')),
-                        DropdownMenuItem(value: 'ASSISTENTE', child: Text('Assistente')),
-                        DropdownMenuItem(value: 'ADMIN', child: Text('Administrador')),
-                        DropdownMenuItem(value: 'ADMIN_EMPRESA', child: Text('Admin da Empresa')),
-                        DropdownMenuItem(value: 'FUNCIONARIO_EMPRESA', child: Text('Funcionário da Empresa')),
-                      ],
                       onChanged: (val) {
                         if (val != null) setModalState(() => funcaoSelecionada = val);
                       },

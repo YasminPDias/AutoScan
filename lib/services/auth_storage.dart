@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../utils/profile_photo_helper.dart';
 import 'api_client.dart';
 import 'logger_service.dart';
 import 'socket_service.dart';
@@ -36,7 +37,13 @@ class AuthStorage {
         if (val != null) _mem[key] = val;
       } else {
         final val = _prefs!.getString(key);
-        if (val != null) _mem[key] = val;
+        if (val != null) {
+          if (key == 'user_profile_photo' && !ProfilePhotoHelper.isRenderable(val)) {
+            await _prefs!.remove(key);
+          } else {
+            _mem[key] = val;
+          }
+        }
       }
     }
   }
@@ -87,7 +94,9 @@ class AuthStorage {
     if (id != null) _set('user_id', id);
     if (name != null) _set('user_name', name);
     if (email != null) _set('user_email', email);
-    if (profilePhoto != null) _set('user_profile_photo', profilePhoto);
+    if (profilePhoto != null && ProfilePhotoHelper.isRenderable(profilePhoto)) {
+      _set('user_profile_photo', profilePhoto.trim());
+    }
     if (role != null) _set('user_role', role);
     if (phone != null) _set('user_phone', phone);
     if (memberSince != null) _set('user_member_since', memberSince);
@@ -127,6 +136,16 @@ class AuthStorage {
   }
 
   static Future<String?> getUserProfilePhoto() async => _get('user_profile_photo') as String?;
+
+  /// Remove explicitamente a foto de perfil em cache (ex.: troca de conta sem foto).
+  static Future<void> clearUserProfilePhoto() async {
+    _remove('user_profile_photo');
+  }
+
+  /// Dispara atualização dos ouvintes que exibem dados do usuário (sidebar, drawer, etc.).
+  static void notificarAtualizacao() {
+    usuarioAtualizadoNotifier.value++;
+  }
 
   /// `empresaId` é obtido do `/auth/me` (o JWT atual não contém `empresaId`).
   static Future<String?> getEmpresaId() async {
@@ -405,17 +424,6 @@ class AuthStorage {
     final nomeCompleto =
         [nome, sobrenome].where((s) => s.isNotEmpty).join(' ').trim();
     final email = (data['email'] ?? '').toString().trim();
-    final contemCampoFoto = data.containsKey('fotoPerfil') ||
-        data.containsKey('profilePhoto') ||
-        data.containsKey('avatar') ||
-        data.containsKey('picture');
-    final fotoPerfil = (data['fotoPerfil'] ??
-            data['profilePhoto'] ??
-            data['avatar'] ??
-            data['picture'] ??
-            '')
-        .toString()
-        .trim();
     final telefone = (data['telefone'] ?? data['phone'] ?? data['celular'] ?? '')
         .toString()
         .trim();
@@ -431,22 +439,18 @@ class AuthStorage {
     final rUpper = funcao?.toUpperCase();
     final isAdmin = rUpper == 'ADMIN_EMPRESA' || rUpper == 'EMPRESA_ADMIN';
 
+    // Não sobrescreve `user_profile_photo` via `/auth/me`: esse endpoint pode retornar
+    // apenas a referência interna de blob (`usuarios/perfil/...`) sem URL assinada.
     await saveUser(
       id: (id != null && id.isNotEmpty) ? id : null,
       name: nomeCompleto.isNotEmpty ? nomeCompleto : null,
       email: email.isNotEmpty ? email : null,
-      profilePhoto: fotoPerfil.isNotEmpty ? fotoPerfil : null,
       phone: telefone.isNotEmpty ? telefone : null,
       memberSince: memberSince.isNotEmpty ? memberSince : null,
       role: (funcao != null && funcao.isNotEmpty) ? funcao : null,
       isEmpresaAdmin: isAdmin,
       plano: (plano != null && plano.isNotEmpty) ? plano : null,
     );
-
-    if (fotoPerfil.isEmpty && contemCampoFoto) {
-      // Se o backend devolver `"fotoPerfil": null`, remove explicitamente a foto antiga.
-      _remove('user_profile_photo');
-    }
 
     if (empresaId != null && empresaId.isNotEmpty) {
       await saveUser(empresaId: empresaId);
@@ -460,5 +464,10 @@ class AuthStorage {
       _remove('user_empresa_status'); // limpa explicitamente quando nulo ou ausente
     }
   }
+
+  /// Exposto apenas para testes unitários validarem o parsing do `/auth/me`.
+  @visibleForTesting
+  static Future<void> salvarDadosDoMeParaTeste(Map<String, dynamic> data) =>
+      _salvarDadosDoMe(data);
 }
 
