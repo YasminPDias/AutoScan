@@ -34,6 +34,7 @@ import 'services/socket_service.dart';
 import 'services/push_service.dart';
 import 'services/chat_read_tracker.dart';
 import 'services/version/version_watcher.dart';
+import 'services/payment/apple_iap_service.dart';
 import 'screens/payment/assinatura_store.dart';
 import 'widgets/auth_guard.dart';
 
@@ -79,6 +80,7 @@ void main() async {
   };
 
   await AuthStorage.init();
+  AppleIapService.instancia.iniciar();
   try {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
@@ -94,6 +96,7 @@ void main() async {
     final token = await AuthStorage.getToken();
     if (token != null) {
       socketService.conectar(token);
+      unawaited(AppleIapService.instancia.reprocessarPendentes());
       unawaited(
         pushService.inicializar().catchError((Object e) {
           loggerService.w('Falha ao inicializar PushService: $e');
@@ -176,6 +179,7 @@ class _AutexAppState extends State<AutexApp> with WidgetsBindingObserver {
     super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.resumed) {
       if (AuthStorage.isLoggedInSync()) {
+        unawaited(AppleIapService.instancia.reprocessarPendentes());
         AssinaturaStore.instancia.verificarStatusAcompanhamento();
       }
     }
@@ -334,7 +338,9 @@ class _AutexAppState extends State<AutexApp> with WidgetsBindingObserver {
         page = const PlansScreen();
         break;
       case '/pagamento':
-        page = const PaymentScreen();
+        page = AppleIapService.suportado
+            ? const PlansScreen()
+            : const PaymentScreen();
         break;
       case '/chat':
         page = const ChatScreen();

@@ -50,6 +50,7 @@ class TrocaPagamentoFlow {
   /// possível agora (ex.: troca já agendada): a folha explica o motivo, em
   /// vez de o botão simplesmente sumir.
   static bool podeGerenciar(StatusPagamento s) =>
+      !s.isApple &&
       s.metodoPagamento != null &&
       !s.cancelamentoEfetivo &&
       (s.temAcesso || s.status == StatusAssinatura.pendente);

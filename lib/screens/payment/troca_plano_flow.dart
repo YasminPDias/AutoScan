@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_stripe/flutter_stripe.dart';
+import 'package:in_app_purchase/in_app_purchase.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:autex/models/plano_model.dart';
 import 'package:autex/models/resultado_assinatura.dart';
@@ -9,6 +13,7 @@ import 'package:autex/screens/payment/aguardando_payment_screen.dart';
 import 'package:autex/screens/payment/stripe_web.dart';
 import 'package:autex/services/auth_storage.dart';
 import 'package:autex/screens/payment/assinatura_store.dart';
+import 'package:autex/services/payment/apple_iap_service.dart';
 import 'package:autex/services/payment/pagamento_service.dart';
 import 'package:autex/theme/app_colors.dart';
 
@@ -30,6 +35,7 @@ class TrocaPlanoFlow {
     required PlanoModel destino,
     required PlanoModel atual,
     String? empresaId,
+    ProductDetails? produtoDestinoApple,
   }) async {
     final store = AssinaturaStore.instancia;
 
@@ -40,6 +46,26 @@ class TrocaPlanoFlow {
     if (store.daEmpresa && isFuncionario) {
       _erro(context, 'Apenas o administrador da empresa pode gerenciar ou trocar o plano.');
       return false;
+    }
+
+    final s = store.atual;
+    if (s != null && s.isApple && !AppleIapService.suportado) {
+      await _mostrarGerenciadoApple(context);
+      return false;
+    }
+
+    if (AppleIapService.suportado) {
+      if (s != null && !s.isApple) {
+        _erro(context, 'Sua assinatura atual não é gerenciada pela Apple.');
+        return false;
+      }
+      return _iniciarApple(
+        context,
+        destino: destino,
+        atual: atual,
+        vencimento: s?.proximoVencimento,
+        produtoDestinoApple: produtoDestinoApple,
+      );
     }
 
     final resolvedEmpresaId = empresaId ??
@@ -75,6 +101,194 @@ class TrocaPlanoFlow {
       metodoPagamento: metodo,
       empresaId: resolvedEmpresaId,
     );
+  }
+
+  static Future<void> _mostrarGerenciadoApple(BuildContext context) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Assinatura gerenciada pela Apple'),
+        content: const Text(
+          'Sua assinatura foi feita na App Store e deve ser alterada ou cancelada diretamente pela sua conta Apple.',
+          style: TextStyle(height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Fechar',
+                style: TextStyle(color: AppColors.textSecondary)),
+          ),
+          TextButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await _abrirAssinaturasApple(context);
+            },
+            child: const Text('Gerenciar na Apple',
+                style: TextStyle(
+                    color: AppColors.primaryRed, fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static Future<void> _abrirAssinaturasApple(BuildContext context) async {
+    final uri = Uri.parse(AppleIapService.urlGerenciarAssinaturaApple);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+      return;
+    }
+    if (context.mounted) {
+      _erro(context, 'Não foi possível abrir o gerenciamento de assinaturas da Apple.');
+    }
+  }
+
+  static Future<bool> _iniciarApple(
+    BuildContext context, {
+    required PlanoModel destino,
+    required PlanoModel atual,
+    required DateTime? vencimento,
+    ProductDetails? produtoDestinoApple,
+  }) async {
+    if (destino.isFree) {
+      final irParaApple = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Cancelar assinatura na Apple?'),
+          content: Text(
+            'Para voltar ao plano Free, cancele sua assinatura nos Ajustes da Apple. '
+            'Você mantém o acesso ao ${atual.nome} até ${_data(vencimento)}.',
+            style: const TextStyle(height: 1.4),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Voltar',
+                  style: TextStyle(color: AppColors.textSecondary)),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Gerenciar na Apple',
+                  style: TextStyle(
+                      color: AppColors.primaryRed, fontWeight: FontWeight.w600)),
+            ),
+          ],
+        ),
+      );
+      if (irParaApple == true && context.mounted) {
+        await _abrirAssinaturasApple(context);
+      }
+      return false;
+    }
+
+    var produto = produtoDestinoApple;
+    if (produto == null) {
+      final produtos = await AppleIapService.instancia.carregarProdutos();
+      if (!context.mounted) return false;
+      final productId = AppleIapService.instancia.productIdParaPlano(destino);
+      produto = productId != null ? produtos[productId] : null;
+    }
+    if (produto == null) {
+      _erro(context, 'Plano indisponível na App Store no momento.');
+      return false;
+    }
+
+    final ehUpgrade = destino.precoMensal > atual.precoMensal;
+    final confirmou = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Mudar para ${destino.nome}?'),
+        content: Text(
+          ehUpgrade
+              ? 'O upgrade pela App Store vale assim que a compra for confirmada (${produto!.price}/mês).'
+              : 'Você continua no ${atual.nome} até ${_data(vencimento)}. '
+                  'A mudança para ${destino.nome} (${produto!.price}/mês) passa a valer na próxima renovação.',
+          style: const TextStyle(height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Voltar',
+                style: TextStyle(color: AppColors.textSecondary)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Continuar',
+                style: TextStyle(
+                    color: AppColors.primaryRed, fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+    if (confirmou != true || !context.mounted) return false;
+
+    final completer = Completer<ResultadoIap>();
+    final sub = AppleIapService.instancia.eventos.listen((evento) {
+      if (evento.evento != EventoIap.processando && !completer.isCompleted) {
+        completer.complete(evento);
+      }
+    });
+
+    _mostrarCarregando(context);
+    try {
+      // Sem empresaId na troca de plano (inclui EMPRESARIAL -> PRO/PREMIUM).
+      final erroImediato = await AppleIapService.instancia.comprar(produto);
+      if (erroImediato != null) {
+        if (context.mounted) Navigator.pop(context);
+        if (context.mounted) {
+          _erro(
+            context,
+            erroImediato.mensagem ?? 'Não foi possível iniciar a mudança de plano.',
+          );
+        }
+        return false;
+      }
+
+      final resultado = await completer.future;
+      if (context.mounted) Navigator.pop(context);
+      if (!context.mounted) return false;
+
+      switch (resultado.evento) {
+        case EventoIap.ativado:
+          final agendado =
+              AssinaturaStore.instancia.atual?.planoAgendadoChave != null;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                agendado
+                    ? 'Solicitação registrada. A mudança vale na próxima renovação.'
+                    : 'Pronto! Sua assinatura foi atualizada.',
+              ),
+              backgroundColor: const Color(0xFF2E7D32),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+          return true;
+        case EventoIap.inativo:
+        case EventoIap.nadaARestaurar:
+          return true;
+        case EventoIap.cancelado:
+          return false;
+        case EventoIap.aguardandoAprovacao:
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Compra aguardando aprovação do responsável.'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+          return false;
+        case EventoIap.erro:
+          _erro(
+            context,
+            resultado.mensagem ?? 'Não foi possível alterar o plano.',
+          );
+          return false;
+        case EventoIap.processando:
+          return false;
+      }
+    } finally {
+      await sub.cancel();
+    }
   }
 
 

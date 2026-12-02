@@ -8,6 +8,7 @@ import '../../services/diagnostic_service.dart';
 import '../../services/logger_service.dart';
 import '../../widgets/aviso_renovacao.dart';
 import '../payment/renovacao_screen.dart';
+import '../../services/payment/apple_iap_service.dart';
 import '../../services/payment/recursos.dart';
 import '../../models/resultado_assinatura.dart';
 
@@ -134,6 +135,13 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildAvisoRenovacao() {
     return AvisoRenovacao(
       onRenovar: () async {
+        if (AppleIapService.suportado) {
+          await Navigator.pushNamed(context, '/plans');
+          if (mounted) {
+            await AssinaturaStore.instancia.recarregar();
+          }
+          return;
+        }
         final renovou = await Navigator.push<bool>(
           context,
           MaterialPageRoute(builder: (_) => const RenovacaoScreen()),

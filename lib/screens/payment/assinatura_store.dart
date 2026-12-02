@@ -23,6 +23,10 @@ class AssinaturaStore {
   bool get temAcesso => status.value?.temAcesso ?? false;
   String? get planoChave => status.value?.planoChave;
 
+  /// Plano efetivamente ativo no momento (null quando a assinatura venceu ou
+  /// ainda está pendente, evitando exibir plano expirado como "Atual").
+  String? get planoAtualChave => temAcesso ? status.value?.planoChave : null;
+
 
   bool get daEmpresa => status.value?.origem == 'EMPRESA';
   bool get podeGerenciar => status.value?.podeGerenciar ?? true;
@@ -44,6 +48,7 @@ class AssinaturaStore {
   bool get precisaRenovar {
     final s = status.value;
     if (s == null || !s.temAcesso) return false;
+    if (s.isApple) return false;
     if (s.planoChave == 'FREE') return false;
     if (s.renovaAutomaticamente) return false;
     final dias = diasParaVencer;

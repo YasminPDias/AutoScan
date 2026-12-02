@@ -1,4 +1,5 @@
 import 'package:autex/screens/payment/assinatura_store.dart';
+import 'package:autex/services/payment/apple_iap_service.dart';
 import 'package:flutter/material.dart';
 
 import 'package:autex/models/resultado_assinatura.dart';
@@ -64,9 +65,11 @@ class AvisoRenovacao extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    const Text(
-                      'Gere uma nova cobrança para não perder o acesso.',
-                      style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                    Text(
+                      AppleIapService.suportado
+                          ? 'Sua assinatura atual está próxima do vencimento.'
+                          : 'Gere uma nova cobrança para não perder o acesso.',
+                      style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
                     ),
                     const SizedBox(height: 8),
                     TextButton(
@@ -76,9 +79,9 @@ class AvisoRenovacao extends StatelessWidget {
                         minimumSize: const Size(0, 32),
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
-                      child: const Text(
-                        'Renovar agora',
-                        style: TextStyle(
+                      child: Text(
+                        AppleIapService.suportado ? 'Ver planos' : 'Renovar agora',
+                        style: const TextStyle(
                           color: AppColors.primaryRed,
                           fontWeight: FontWeight.w600,
                         ),

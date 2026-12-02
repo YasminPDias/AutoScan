@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:autex/screens/payment/assinatura_store.dart';
+import 'package:autex/services/payment/apple_iap_service.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -29,12 +30,17 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
   List<ItemHistorico> _historico = [];
   bool _carregando = true;
   bool _verificandoPix = false;
+  bool _restaurandoApple = false;
   Timer? _pollingPix;
+  StreamSubscription<ResultadoIap>? _iapSub;
   String? _erro;
 
   @override
   void initState() {
     super.initState();
+    if (AppleIapService.suportado) {
+      _iapSub = AppleIapService.instancia.eventos.listen(_onEventoIap);
+    }
     _carregar();
   }
 
@@ -42,7 +48,72 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
   void dispose() {
     _pollingPix?.cancel();
     _pollingPix = null;
+    _iapSub?.cancel();
+    _iapSub = null;
     super.dispose();
+  }
+
+  void _onEventoIap(ResultadoIap evento) {
+    if (!mounted) return;
+    if (evento.evento == EventoIap.processando) return;
+
+    final veioDeRestauracao = _restaurandoApple;
+    if (veioDeRestauracao) {
+      setState(() => _restaurandoApple = false);
+    } else {
+      // Renovação em segundo plano: recarrega silenciosamente sem abrir avisos.
+      if (evento.evento == EventoIap.ativado || evento.evento == EventoIap.inativo) {
+        _carregar();
+      }
+      return;
+    }
+
+    switch (evento.evento) {
+      case EventoIap.ativado:
+        _carregar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Assinatura restaurada com sucesso!'),
+            backgroundColor: Color(0xFF2E7D32),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      case EventoIap.nadaARestaurar:
+      case EventoIap.inativo:
+        _carregar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Nenhuma assinatura ativa encontrada para restaurar.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      case EventoIap.aguardandoAprovacao:
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Compra aguardando aprovação do responsável.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      case EventoIap.erro:
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              evento.mensagem ?? 'Não foi possível restaurar as compras.',
+            ),
+            backgroundColor: AppColors.primaryRed,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      case EventoIap.cancelado:
+      case EventoIap.processando:
+        break;
+    }
+  }
+
+  Future<void> _restaurarComprasApple() async {
+    if (_restaurandoApple) return;
+    setState(() => _restaurandoApple = true);
+    await AppleIapService.instancia.restaurar();
   }
 
   Future<void> _carregar() async {
@@ -409,7 +480,7 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Não foi possível abrir o link da fatura/boleto.'),
+        content: Text('Não foi possível abrir o link.'),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -466,12 +537,15 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
       return _buildSemAssinatura();
     }
 
+    final esconderCobrancaExterna =
+        AppleIapService.suportado && !_status!.isApple;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildCardPlano(),
         const SizedBox(height: 16),
-        if (_temCobrancaPendente) ...[
+        if (_temCobrancaPendente && !esconderCobrancaExterna) ...[
           _buildCobrancaPendente(),
           const SizedBox(height: 16),
         ],
@@ -542,6 +616,19 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
             child: const Text('Ver planos',
                 style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
           ),
+          if (AppleIapService.suportado) ...[
+            const SizedBox(height: 12),
+            TextButton(
+              onPressed: _restaurandoApple ? null : _restaurarComprasApple,
+              child: Text(
+                _restaurandoApple ? 'Restaurando...' : 'Restaurar compras',
+                style: const TextStyle(
+                  color: AppColors.primaryRed,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -584,7 +671,9 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
           ),
           const SizedBox(height: 20),
           _linha(Icons.event, 'Vencimento', _data(s.proximoVencimento)),
-          if (s.metodoPagamento != null)
+          if (s.isApple)
+            _linha(Icons.apple, 'Pagamento', 'Apple')
+          else if (s.metodoPagamento != null)
             _linha(
               s.metodoPagamento!.icone,
               s.trocaMetodoAgendada ? 'Pagamento atual' : 'Pagamento',
@@ -592,31 +681,35 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
                   ? s.cartao!.descricao
                   : s.metodoPagamento!.label,
             ),
-          if (s.metodoPagamento == MetodoPagamento.pix && s.status == StatusAssinatura.ativa)
+          if (!s.isApple &&
+              s.metodoPagamento == MetodoPagamento.pix &&
+              s.status == StatusAssinatura.ativa)
             _linha(Icons.autorenew, 'Renovação', 'Manual via PIX'),
-          if (s.trocaMetodoAgendada)
+          if (!s.isApple && s.trocaMetodoAgendada)
             _linha(
               s.metodoPagamentoAgendado!.icone,
               'A partir de ${_data(s.proximoVencimento)}',
               s.metodoPagamentoAgendado!.label,
             ),
 
-          if (s.isDowngradeAgendado) ...[
+          if (s.temAcesso && s.isDowngradeAgendado) ...[
             const SizedBox(height: 16),
             _aviso(
               Icons.schedule,
               s.planoAgendadoChave == 'FREE'
-                  ? 'Cancelamento agendado. Seu acesso continua até ${_data(s.proximoVencimento)}. A partir dessa data, sua conta passará para o plano Free.'
+                  ? 'Cancelamento agendado. Acesso até ${_data(s.proximoVencimento)}.'
                   : 'Sua mudança para o plano ${s.planoAgendadoNome ?? s.planoAgendadoChave} está agendada para ${_data(s.proximoVencimento)}.',
             ),
-          ] else if (s.cancelamentoEfetivo) ...[
+          ] else if (s.temAcesso && s.cancelamentoEfetivo) ...[
             const SizedBox(height: 16),
             _aviso(
               Icons.info_outline,
-              'Cancelamento agendado. Seu acesso continua até '
-              '${_data(s.proximoVencimento)}. A partir dessa data, sua conta passará para o plano Free.',
+              s.isApple
+                  ? 'Cancelamento agendado. Acesso até ${_data(s.proximoVencimento)}.'
+                  : 'Cancelamento agendado. Seu acesso continua até '
+                      '${_data(s.proximoVencimento)}. A partir dessa data, sua conta passará para o plano Free.',
             ),
-          ] else if (s.trocaMetodoAgendada) ...[
+          ] else if (!s.isApple && s.trocaMetodoAgendada) ...[
             const SizedBox(height: 16),
             _aviso(
               Icons.swap_horiz,
@@ -631,7 +724,7 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
                       : 'Troca para cartão agendada. A partir de '
                           '${_data(s.proximoVencimento)} a renovação será automática.',
             ),
-          ] else if (pendente) ...[
+          ] else if (pendente && !s.isApple) ...[
             const SizedBox(height: 16),
             _aviso(
               Icons.pending_actions,
@@ -641,17 +734,26 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
             ),
           ] else if (s.planoChave == 'FREE') ...[
             // Plano gratuito não expira
+          ] else if (s.isApple && s.status == StatusAssinatura.inadimplente) ...[
+            const SizedBox(height: 16),
+            _aviso(
+              Icons.error_outline,
+              'Não foi possível cobrar. Atualize sua forma de pagamento na Apple.',
+              erro: true,
+            ),
           ] else if (vencido) ...[
             const SizedBox(height: 16),
             _aviso(Icons.error_outline, 'Sua assinatura venceu.', erro: true),
-          ] else if (dias != null && dias <= 7 && _naoRenovaSozinho) ...[
+          ] else if (!s.isApple && dias != null && dias <= 7 && _naoRenovaSozinho) ...[
             const SizedBox(height: 16),
             _aviso(
               Icons.schedule,
-              dias <= 0
-                  ? 'Vence hoje. Renove para não perder o acesso.'
-                  : 'Vence em $dias dia${dias == 1 ? '' : 's'}. '
-                      'Renove para não perder o acesso.',
+              AppleIapService.suportado
+                  ? (dias <= 0 ? 'Vence hoje.' : 'Vence em $dias dia${dias == 1 ? '' : 's'}.')
+                  : (dias <= 0
+                      ? 'Vence hoje. Renove para não perder o acesso.'
+                      : 'Vence em $dias dia${dias == 1 ? '' : 's'}. '
+                          'Renove para não perder o acesso.'),
             ),
           ],
         ],
@@ -842,19 +944,62 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
       );
     }
 
+    if (s.isApple) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ElevatedButton.icon(
+            onPressed: () => _abrir(AppleIapService.urlGerenciarAssinaturaApple),
+            icon: const Icon(Icons.open_in_new, size: 18, color: Colors.white),
+            label: const Text(
+              'Gerenciar ou cancelar na Apple',
+              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primaryRed,
+              padding: const EdgeInsets.symmetric(vertical: 15),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+          ),
+          if (AppleIapService.suportado) ...[
+            const SizedBox(height: 10),
+            _botaoSecundario(
+              icone: Icons.restore,
+              texto: _restaurandoApple ? 'Restaurando...' : 'Restaurar compras',
+              onPressed: _restaurandoApple ? () {} : _restaurarComprasApple,
+            ),
+          ],
+          const SizedBox(height: 10),
+          OutlinedButton(
+            onPressed: () => Navigator.pushNamed(context, '/plans'),
+            style: OutlinedButton.styleFrom(
+              side: const BorderSide(color: AppColors.divider),
+              padding: const EdgeInsets.symmetric(vertical: 15),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: const Text('Ver outros planos',
+                style: TextStyle(color: AppColors.textPrimary)),
+          ),
+        ],
+      );
+    }
+
+    final ehStripeNoIos = AppleIapService.suportado;
     final diasParaVencer = s.proximoVencimento?.difference(DateTime.now()).inDays;
     final janelaRenovacao = !s.temAcesso || (diasParaVencer != null && diasParaVencer <= 7);
-    final podeRenovar = _naoRenovaSozinho &&
+    final podeRenovar = !ehStripeNoIos &&
+        _naoRenovaSozinho &&
         janelaRenovacao &&
         s.status != StatusAssinatura.pendente &&
         s.planoChave != 'FREE';
     final podeCancelar = s.temAcesso && s.planoChave != 'FREE' && !s.cancelamentoEfetivo && !s.isDowngradeAgendado;
-    final podeGerenciarPagamento = TrocaPagamentoFlow.podeGerenciar(s) && s.planoChave != 'FREE';
+    final podeGerenciarPagamento =
+        !ehStripeNoIos && TrocaPagamentoFlow.podeGerenciar(s) && s.planoChave != 'FREE';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (s.isDowngradeAgendado || s.cancelamentoEfetivo) ...[
+        if (!ehStripeNoIos && (s.isDowngradeAgendado || s.cancelamentoEfetivo)) ...[
           _botaoSecundario(
             icone: Icons.cancel_schedule_send_outlined,
             texto: s.cancelamentoEfetivo || s.planoAgendadoChave == 'FREE'
@@ -864,7 +1009,7 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
           ),
           const SizedBox(height: 10),
         ],
-        if (podeRenovar)
+        if (podeRenovar) ...[
           ElevatedButton(
             onPressed: _renovar,
             style: ElevatedButton.styleFrom(
@@ -875,7 +1020,8 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
             child: const Text('Renovar assinatura',
                 style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
           ),
-        const SizedBox(height: 10),
+          const SizedBox(height: 10),
+        ],
         if (podeGerenciarPagamento) ...[
           _botaoSecundario(
             icone: Icons.account_balance_wallet_outlined,
@@ -884,16 +1030,17 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
           ),
           const SizedBox(height: 10),
         ],
-        OutlinedButton(
-          onPressed: () => Navigator.pushNamed(context, '/plans'),
-          style: OutlinedButton.styleFrom(
-            side: const BorderSide(color: AppColors.divider),
-            padding: const EdgeInsets.symmetric(vertical: 15),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        if (!ehStripeNoIos)
+          OutlinedButton(
+            onPressed: () => Navigator.pushNamed(context, '/plans'),
+            style: OutlinedButton.styleFrom(
+              side: const BorderSide(color: AppColors.divider),
+              padding: const EdgeInsets.symmetric(vertical: 15),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: const Text('Ver outros planos',
+                style: TextStyle(color: AppColors.textPrimary)),
           ),
-          child: const Text('Ver outros planos',
-              style: TextStyle(color: AppColors.textPrimary)),
-        ),
         if (podeCancelar) ...[
           const SizedBox(height: 4),
           TextButton(
@@ -968,7 +1115,11 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
       child: Row(
         children: [
           Icon(
-            ehPix ? Icons.qr_code_2 : (p.metodoPagamento?.icone ?? Icons.payment),
+            p.ehApple
+                ? Icons.apple
+                : (ehPix
+                    ? Icons.qr_code_2
+                    : (p.metodoPagamento?.icone ?? Icons.payment)),
             size: 22,
             color: cor,
           ),
@@ -982,14 +1133,16 @@ class _MinhaAssinaturaScreenState extends State<MinhaAssinaturaScreen> {
                         fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
                 const SizedBox(height: 2),
                 Text(
-                  '${p.metodoPagamento?.label ?? '—'} · '
+                  '${p.ehApple ? 'Apple' : (p.metodoPagamento?.label ?? '—')} · '
                   '${_data(p.pagoEm ?? p.criadoEm)}',
                   style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                 ),
               ],
             ),
           ),
-          if (p.pendente && p.urlComprovante != null) ...[
+          if (p.pendente &&
+              p.urlComprovante != null &&
+              !AppleIapService.suportado) ...[
             TextButton.icon(
               onPressed: () => _abrir(p.urlComprovante!),
               icon: const Icon(Icons.open_in_new, size: 14),

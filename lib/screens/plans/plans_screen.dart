@@ -1,6 +1,11 @@
+import 'dart:async';
+
 import 'package:autex/screens/payment/assinatura_store.dart';
+import 'package:autex/services/payment/apple_iap_service.dart';
 import 'package:autex/services/payment/pagamento_service.dart';
 import 'package:flutter/material.dart';
+import 'package:in_app_purchase/in_app_purchase.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../theme/app_colors.dart';
 import '../../layouts/desktop_layout.dart';
 import '../../utils/responsive.dart';
@@ -35,6 +40,8 @@ class _PlansScreenState extends State<PlansScreen> {
   /// Comparação por CHAVE, não por nome: nome muda com marketing e o badge
   /// "Atual" pararia de aparecer sem ninguém perceber.
   String? _planoAtualChave;
+  Map<String, ProductDetails> _produtosApple = {};
+  bool _restaurando = false;
 
   bool get _isFuncionarioEmpresa {
     final store = AssinaturaStore.instancia;
@@ -57,23 +64,23 @@ class _PlansScreenState extends State<PlansScreen> {
 
     final role = await AuthStorage.getUserRole();
 
-    // O store é carregado no boot. Se ainda estiver vazio, carrega aqui —
-    // a tela de planos é justamente onde o cliente precisa ver o que já tem.
+    // Atualiza a assinatura ao abrir a tela para não usar estado vencido em cache.
     final store = AssinaturaStore.instancia;
-    if (store.atual == null) await store.carregar();
+    await store.verificarStatusAcompanhamento();
 
     final result = await PlanoService.listarTodos();
     if (!mounted) return;
 
     if (result['success'] == true) {
       var planos = result['data'] as List<PlanoModel>;
+      var precos = const <PlanoPreco>[];
 
       // 14.2: Busca preços em /pagamentos/precos para converter centavos (valorCentavos / 100)
       try {
         final token = await AuthStorage.getToken();
         final precosRes = await PagamentoService.listarPrecos(token: token);
         if (precosRes['success'] == true && precosRes['data'] is List<PlanoPreco>) {
-          final precos = precosRes['data'] as List<PlanoPreco>;
+          precos = precosRes['data'] as List<PlanoPreco>;
           planos = planos.map((plano) {
             final preco = precos.where((p) =>
                 p.planoId == plano.id ||
@@ -86,11 +93,25 @@ class _PlansScreenState extends State<PlansScreen> {
         }
       } catch (_) {}
 
+      var produtosApple = <String, ProductDetails>{};
+      if (AppleIapService.suportado) {
+        produtosApple = await AppleIapService.instancia.carregarProdutos(
+          precos: precos.isNotEmpty ? precos : null,
+        );
+        if (!mounted) return;
+        planos = planos
+            .where((plano) =>
+                plano.isFree ||
+                AppleIapService.instancia.productIdParaPlano(plano) != null)
+            .toList();
+      }
+
       setState(() {
         _planos = planos;
+        _produtosApple = produtosApple;
         _isLoading = false;
         _userRole = role;
-        _planoAtualChave = store.planoChave;
+        _planoAtualChave = store.planoAtualChave;
 
         // Pré-seleciona o plano atual em vez do primeiro da lista: é o
         // contexto em que o cliente está.
@@ -106,6 +127,133 @@ class _PlansScreenState extends State<PlansScreen> {
         _userRole = role;
         _errorMessage = result['message']?.toString();
       });
+    }
+  }
+
+  ProductDetails? _produtoAppleDoPlano(PlanoModel plano) {
+    final productId = AppleIapService.instancia.productIdParaPlano(plano);
+    if (productId == null) return null;
+    return _produtosApple[productId];
+  }
+
+  Future<void> _abrirUrlExterna(String url) async {
+    final uri = Uri.parse(url);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+      return;
+    }
+    _snack('Não foi possível abrir o link.');
+  }
+
+  String _mensagemErroIap(ResultadoIap res) {
+    switch (res.codigo) {
+      case 'COMPRA_DE_OUTRA_CONTA':
+        return 'Esta assinatura pertence a outra conta Autex.';
+      case 'ASSINATURA_STRIPE_ATIVA':
+      case 'PAGAMENTO_EM_ABERTO':
+      case 'ASSINATURA_APPLE_ATIVA':
+        return res.mensagem ??
+            'Já existe uma assinatura ou cobrança em andamento. Entre em contato com o suporte.';
+      case 'ASSINATURA_EM_PROCESSAMENTO':
+        return 'Sua compra está sendo processada. Tente novamente em alguns segundos.';
+      default:
+        return res.mensagem ?? 'Não foi possível concluir a compra.';
+    }
+  }
+
+  Future<void> _comprarNoIos(ProductDetails produto, {String? empresaId}) async {
+    final completer = Completer<ResultadoIap>();
+    final sub = AppleIapService.instancia.eventos.listen((evento) {
+      if (evento.evento != EventoIap.processando && !completer.isCompleted) {
+        completer.complete(evento);
+      }
+    });
+
+    try {
+      final erroImediato = await AppleIapService.instancia.comprar(
+        produto,
+        empresaId: empresaId,
+      );
+      if (erroImediato != null) {
+        if (mounted) _snack(_mensagemErroIap(erroImediato));
+        return;
+      }
+
+      final res = await completer.future;
+      if (!mounted) return;
+
+      switch (res.evento) {
+        case EventoIap.ativado:
+          await _carregar();
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Assinatura ativada com sucesso!'),
+              backgroundColor: Color(0xFF2E7D32),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        case EventoIap.inativo:
+        case EventoIap.nadaARestaurar:
+          await _carregar();
+        case EventoIap.cancelado:
+          break;
+        case EventoIap.aguardandoAprovacao:
+          _snack('Compra aguardando aprovação do responsável.');
+        case EventoIap.erro:
+          _snack(_mensagemErroIap(res));
+        case EventoIap.processando:
+          break;
+      }
+    } finally {
+      await sub.cancel();
+    }
+  }
+
+  Future<void> _restaurarCompras() async {
+    if (_restaurando || !AppleIapService.suportado) return;
+    setState(() => _restaurando = true);
+
+    final completer = Completer<ResultadoIap>();
+    final sub = AppleIapService.instancia.eventos.listen((evento) {
+      if (evento.evento != EventoIap.processando && !completer.isCompleted) {
+        completer.complete(evento);
+      }
+    });
+
+    try {
+      await AppleIapService.instancia.restaurar();
+      final res = await completer.future;
+      if (!mounted) return;
+
+      switch (res.evento) {
+        case EventoIap.ativado:
+          await _carregar();
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Assinatura restaurada com sucesso!'),
+              backgroundColor: Color(0xFF2E7D32),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        case EventoIap.nadaARestaurar:
+        case EventoIap.inativo:
+          await _carregar();
+          if (mounted) {
+            _snack('Nenhuma assinatura ativa encontrada para restaurar.');
+          }
+        case EventoIap.aguardandoAprovacao:
+          _snack('Compra aguardando aprovação do responsável.');
+        case EventoIap.erro:
+          _snack(_mensagemErroIap(res));
+        case EventoIap.cancelado:
+        case EventoIap.processando:
+          break;
+      }
+    } finally {
+      await sub.cancel();
+      if (mounted) setState(() => _restaurando = false);
     }
   }
 
@@ -166,6 +314,15 @@ class _PlansScreenState extends State<PlansScreen> {
     }
 
     if (!plano.isEmpresarial) {
+      if (AppleIapService.suportado) {
+        final produto = _produtoAppleDoPlano(plano);
+        if (produto == null) {
+          _snack('Plano indisponível na App Store no momento.');
+          return;
+        }
+        await _comprarNoIos(produto);
+        return;
+      }
       Navigator.pushNamed(
         context,
         '/pagamento',
@@ -217,6 +374,15 @@ class _PlansScreenState extends State<PlansScreen> {
     if (!mounted) return;
 
     if (empresaPendenteId != null) {
+      if (AppleIapService.suportado) {
+        final produto = _produtoAppleDoPlano(plano);
+        if (produto == null) {
+          _snack('Plano indisponível na App Store no momento.');
+          return;
+        }
+        await _comprarNoIos(produto, empresaId: empresaPendenteId);
+        return;
+      }
       _snack('Retomando o cadastro da sua empresa…');
       Navigator.pushNamed(
         context,
@@ -240,7 +406,7 @@ class _PlansScreenState extends State<PlansScreen> {
   Future<void> _trocarDePlano(PlanoModel destino) async {
     final store = AssinaturaStore.instancia;
     final atual = _planos
-        .where((p) => p.chave != null && p.chave == store.planoChave)
+        .where((p) => p.chave != null && p.chave == store.planoAtualChave)
         .firstOrNull;
 
     if (atual == null) {
@@ -248,9 +414,14 @@ class _PlansScreenState extends State<PlansScreen> {
       return;
     }
 
+    final statusAtual = store.atual;
+    final bloquearMigracaoDireta = statusAtual != null &&
+        ((statusAtual.isApple && !AppleIapService.suportado) ||
+            (!statusAtual.isApple && AppleIapService.suportado));
+
     // Pessoal → empresarial NÃO é uma simples troca de preço: exige empresa
     // cadastrada e a promoção para ADMIN_EMPRESA (Seção 9).
-    if (destino.isEmpresarial && !atual.isEmpresarial) {
+    if (!bloquearMigracaoDireta && destino.isEmpresarial && !atual.isEmpresarial) {
       final ok = await _confirmarMigracaoEmpresarial(destino);
       if (ok != true || !mounted) return;
 
@@ -292,6 +463,8 @@ class _PlansScreenState extends State<PlansScreen> {
       destino: destino,
       atual: atual,
       empresaId: empId,
+      produtoDestinoApple:
+          AppleIapService.suportado ? _produtoAppleDoPlano(destino) : null,
     );
 
     if (trocou && mounted) await _carregar();
@@ -326,6 +499,11 @@ class _PlansScreenState extends State<PlansScreen> {
     final store = AssinaturaStore.instancia;
     final s = store.atual;
     if (s == null) return;
+
+    if (s.isApple) {
+      await _abrirUrlExterna(AppleIapService.urlGerenciarAssinaturaApple);
+      return;
+    }
 
     final ehCancelamento = s.cancelamentoEfetivo || s.planoAgendadoChave == 'FREE';
     final confirmou = await showDialog<bool>(
@@ -465,6 +643,7 @@ class _PlansScreenState extends State<PlansScreen> {
                                 return _buildGridPlanos(constraints.maxWidth);
                               },
                             ),
+                            if (AppleIapService.suportado) _buildRodapeApple(),
                           ],
                         ),
                       ),
@@ -474,9 +653,116 @@ class _PlansScreenState extends State<PlansScreen> {
     );
   }
 
+  Widget _buildRodapeApple() {
+    final selecionado = _planos
+        .where((p) => p.id == _planoSelecionadoId && !p.isFree)
+        .firstOrNull;
+    final produtoSelecionado =
+        selecionado != null ? _produtoAppleDoPlano(selecionado) : null;
+
+    final textoRenovacao = produtoSelecionado != null
+        ? 'Assinatura mensal de ${produtoSelecionado.price}, renovada automaticamente até ser cancelada. '
+            'O pagamento será cobrado na sua conta Apple na confirmação da compra. '
+            'Cancele nos Ajustes do iPhone pelo menos 24 horas antes da renovação.'
+        : 'Assinatura mensal renovada automaticamente até ser cancelada. '
+            'O pagamento será cobrado na sua conta Apple na confirmação da compra. '
+            'Cancele nos Ajustes do iPhone pelo menos 24 horas antes da renovação.';
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 28),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: Column(
+            children: [
+              OutlinedButton.icon(
+                onPressed: _restaurando ? null : _restaurarCompras,
+                icon: _restaurando
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.primaryRed,
+                        ),
+                      )
+                    : const Icon(Icons.restore, size: 18, color: AppColors.primaryRed),
+                label: Text(
+                  _restaurando ? 'Restaurando...' : 'Restaurar compras',
+                  style: const TextStyle(
+                    color: AppColors.primaryRed,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: AppColors.primaryRed),
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                textoRenovacao,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textSecondary,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                children: [
+                  TextButton(
+                    onPressed: () =>
+                        _abrirUrlExterna(AppleIapService.urlEulaApple),
+                    child: const Text(
+                      'Termos de Uso (EULA)',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.primaryRed,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const Text(
+                    '•',
+                    style: TextStyle(color: AppColors.textSecondary),
+                  ),
+                  TextButton(
+                    onPressed: () => _abrirUrlExterna(
+                      AppleIapService.urlPoliticaPrivacidade,
+                    ),
+                    child: const Text(
+                      'Política de Privacidade',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.primaryRed,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildBannerAgendado() {
     final s = AssinaturaStore.instancia.atual;
-    if (s == null || (s.planoAgendadoChave == null && !s.cancelamentoEfetivo)) return const SizedBox.shrink();
+    if (s == null ||
+        !s.temAcesso ||
+        (s.planoAgendadoChave == null && !s.cancelamentoEfetivo)) {
+      return const SizedBox.shrink();
+    }
 
     final ehFree = s.planoAgendadoChave == 'FREE' || s.cancelamentoEfetivo;
 
@@ -606,10 +892,23 @@ class _PlansScreenState extends State<PlansScreen> {
     final isSelected = _planoSelecionadoId == plano.id;
     final isAtual =
         _planoAtualChave != null && plano.chave == _planoAtualChave;
-    final isAgendado = plano.chave != null &&
+    final isAgendado = AssinaturaStore.instancia.temAcesso &&
+        plano.chave != null &&
         plano.chave == AssinaturaStore.instancia.atual?.planoAgendadoChave;
     final processando = _processandoId == plano.id;
-    final bloqueado = isAtual || isAgendado || (_processandoId != null && !processando) || _isFuncionarioEmpresa;
+    final produtoApple = (AppleIapService.suportado && !plano.isFree)
+        ? _produtoAppleDoPlano(plano)
+        : null;
+    final indisponivelApple =
+        AppleIapService.suportado && !plano.isFree && produtoApple == null;
+    final precoDisplay = AppleIapService.suportado && !plano.isFree
+        ? (produtoApple?.price ?? 'Indisponível')
+        : plano.precoTexto;
+    final bloqueado = isAtual ||
+        isAgendado ||
+        (_processandoId != null && !processando) ||
+        _isFuncionarioEmpresa ||
+        indisponivelApple;
 
     final cardContent = Padding(
       padding: const EdgeInsets.all(20),
@@ -637,8 +936,7 @@ class _PlansScreenState extends State<PlansScreen> {
               if (isAtual) ...[
                 const SizedBox(width: 8),
                 _badge('Atual', AppColors.primaryRed),
-              ] else if (plano.chave != null &&
-                  plano.chave == AssinaturaStore.instancia.atual?.planoAgendadoChave) ...[
+              ] else if (isAgendado) ...[
                 const SizedBox(width: 8),
                 _badge('Agendado', const Color(0xFFF9A825)),
               ],
@@ -653,14 +951,14 @@ class _PlansScreenState extends State<PlansScreen> {
               textBaseline: TextBaseline.alphabetic,
               children: [
                 Text(
-                  plano.precoTexto,
+                  precoDisplay,
                   style: const TextStyle(
                     fontSize: 30,
                     fontWeight: FontWeight.bold,
                     color: AppColors.primaryRed,
                   ),
                 ),
-                if (!plano.isFree) ...[
+                if (!plano.isFree && !indisponivelApple) ...[
                   const SizedBox(width: 4),
                   const Text(
                     '/mês',

@@ -6,6 +6,7 @@ class PlanoPreco {
   final int meses;
   final int valorCentavos;
   final List<String> metodosDisponiveis;
+  final String? appleProductId;
 
   const PlanoPreco({
     required this.planoId,
@@ -15,6 +16,7 @@ class PlanoPreco {
     required this.meses,
     required this.valorCentavos,
     required this.metodosDisponiveis,
+    this.appleProductId,
   });
 
   factory PlanoPreco.fromJson(Map<String, dynamic> j) {
@@ -30,6 +32,7 @@ class PlanoPreco {
       meses: int.tryParse(j['meses']?.toString() ?? '1') ?? 1,
       valorCentavos: int.tryParse(j['valorCentavos']?.toString() ?? '0') ?? 0,
       metodosDisponiveis: metodos,
+      appleProductId: j['appleProductId']?.toString(),
     );
   }
 

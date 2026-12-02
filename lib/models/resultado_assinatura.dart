@@ -199,6 +199,7 @@ class CartaoRegistrado {
 
 class StatusPagamento {
   final String? assinaturaId;
+  final String? provedor;
   final StatusAssinatura status;
   final bool temAcesso;
   final String? motivo;          // OK | SEM_ASSINATURA | VENCIDA | PENDENTE | INADIMPLENTE | CANCELADA
@@ -222,6 +223,7 @@ class StatusPagamento {
 
   const StatusPagamento({
     this.assinaturaId,
+    this.provedor,
     required this.status,
     required this.temAcesso,
     this.motivo,
@@ -244,6 +246,7 @@ class StatusPagamento {
   factory StatusPagamento.deJson(Map<String, dynamic> j) {
     return StatusPagamento(
       assinaturaId: j['assinaturaId']?.toString(),
+      provedor: j['provedor']?.toString(),
       status: StatusAssinaturaX.deApi(j['status']?.toString()),
       temAcesso: j['temAcesso'] == true,
       motivo: j['motivo']?.toString(),
@@ -265,6 +268,8 @@ class StatusPagamento {
     );
   }
 
+  bool get isApple => provedor == 'APPLE';
+
   // ── Leituras derivadas ──
   //
   // Cartão → boleto usa `cancel_at_period_end` no Stripe, então o backend
@@ -283,8 +288,9 @@ class StatusPagamento {
   MetodoPagamento? get metodoProximoCiclo =>
       trocaMetodoAgendada ? metodoPagamentoAgendado : metodoPagamento;
 
-  /// A próxima cobrança acontece sozinha (subscription no cartão).
+  /// A próxima cobrança acontece sozinha (Apple IAP ou subscription no cartão).
   bool get renovaAutomaticamente {
+    if (isApple) return !cancelamentoAgendado;
     if (trocaMetodoAgendada) return metodoPagamentoAgendado == MetodoPagamento.cartao;
     return metodoPagamento == MetodoPagamento.cartao && !cancelamentoAgendado;
   }
@@ -314,4 +320,4 @@ class StatusPagamento {
 }
 
 /// Alias para o modelo de status do plano conforme especificação.
-typedef StatusPlano = StatusPagamento;
+typedef StatusPlano = StatusPagamento;

@@ -14,6 +14,7 @@ import '../../services/push_service.dart';
 import '../../services/empresa/empresa_service.dart';
 import '../../services/chat_read_tracker.dart';
 import '../../services/api_client.dart';
+import '../../services/payment/apple_iap_service.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -309,6 +310,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
         if (token.isNotEmpty) {
           socketService.conectar(token);
+          unawaited(AppleIapService.instancia.reprocessarPendentes());
           unawaited(pushService.inicializar().catchError((_) {}));
           unawaited(ChatReadTracker.carregarDaApi(token).catchError((_) {}));
         }

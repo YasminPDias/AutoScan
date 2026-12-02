@@ -1,5 +1,7 @@
 import 'package:autex/screens/payment/assinatura_store.dart';
+import 'package:autex/services/payment/apple_iap_service.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'dart:typed_data';
 import '../../theme/app_colors.dart';
 import '../../layouts/desktop_layout.dart';
@@ -1325,6 +1327,63 @@ class _ExcluirContaDialogState extends State<_ExcluirContaDialog> {
                     ),
                   ),
                 ),
+                if (AssinaturaStore.instancia.atual?.isApple == true) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF9A825).withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: const Color(0xFFF9A825).withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Excluir a conta não cancela a assinatura da Apple. Cancele-a nos Ajustes do iPhone para não continuar sendo cobrado.',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppColors.textPrimary,
+                            height: 1.4,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton.icon(
+                          onPressed: () async {
+                            final uri = Uri.parse(
+                              AppleIapService.urlGerenciarAssinaturaApple,
+                            );
+                            if (await canLaunchUrl(uri)) {
+                              await launchUrl(
+                                uri,
+                                mode: LaunchMode.externalApplication,
+                              );
+                            }
+                          },
+                          style: TextButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            minimumSize: const Size(0, 32),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          icon: const Icon(
+                            Icons.open_in_new,
+                            size: 16,
+                            color: AppColors.primaryRed,
+                          ),
+                          label: const Text(
+                            'Gerenciar assinatura na Apple',
+                            style: TextStyle(
+                              color: AppColors.primaryRed,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 18),
                 const Text(
                   'Digite sua senha para confirmar.',

@@ -8,6 +8,7 @@ class ItemHistorico {
   final String id;
   final int valorCentavos;
   final MetodoPagamento? metodoPagamento;
+  final bool ehApple;
   final StatusItemPagamento status;
   final int meses;
 
@@ -24,16 +25,19 @@ class ItemHistorico {
     required this.status,
     required this.meses,
     this.metodoPagamento,
+    this.ehApple = false,
     this.urlComprovante,
     this.pagoEm,
     this.criadoEm,
   });
 
   factory ItemHistorico.deJson(Map<String, dynamic> j) {
+    final metodoBruto = j['metodoPagamento']?.toString();
     return ItemHistorico(
       id: j['id']?.toString() ?? '',
       valorCentavos: int.tryParse(j['valorCentavos']?.toString() ?? '0') ?? 0,
-      metodoPagamento: MetodoPagamentoX.deApi(j['metodoPagamento']?.toString()),
+      metodoPagamento: MetodoPagamentoX.deApi(metodoBruto),
+      ehApple: metodoBruto?.toUpperCase() == 'APPLE_IAP',
       status: StatusItemPagamentoX.deApi(j['status']?.toString()),
       meses: int.tryParse(j['meses']?.toString() ?? '1') ?? 1,
       urlComprovante: j['urlComprovante']?.toString(),

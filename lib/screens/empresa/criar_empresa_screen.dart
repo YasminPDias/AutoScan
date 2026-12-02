@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:autex/screens/payment/assinatura_store.dart';
 import 'package:autex/services/empresa/utils/cnpj_validator.dart';
 import 'package:autex/services/empresa/utils/consulta_cnpj_service.dart';
+import 'package:autex/services/payment/apple_iap_service.dart';
 import 'package:flutter/material.dart';
 import 'package:autex/services/payment/cobranca_utils.dart';
 import 'package:autex/widgets/etapas_assinatura.dart';
@@ -252,6 +255,10 @@ class _CriarEmpresaScreenState extends State<CriarEmpresaScreen> {
         }
         if (result['codigo'] == 'PAGAMENTO_EM_ABERTO' && result['empresaId'] != null) {
           final existingEmpresaId = result['empresaId'].toString();
+          if (AppleIapService.suportado) {
+            await _pagarEmpresaComApple(existingEmpresaId);
+            return;
+          }
           Navigator.pushReplacementNamed(
             context,
             '/pagamento',
@@ -286,6 +293,11 @@ class _CriarEmpresaScreenState extends State<CriarEmpresaScreen> {
       // NADA de AuthStorage.saveUser(isEmpresaAdmin: true) aqui.
       // A empresa ainda não está paga; quem decide a role é o backend.
 
+      if (AppleIapService.suportado) {
+        await _pagarEmpresaComApple(empresaId);
+        return;
+      }
+
       Navigator.pushReplacementNamed(
         context,
         '/pagamento',
@@ -310,6 +322,70 @@ class _CriarEmpresaScreenState extends State<CriarEmpresaScreen> {
       _mostrarErro('Não foi possível conectar. Verifique sua internet e tente novamente.');
     } finally {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _pagarEmpresaComApple(String empresaId) async {
+    final produtos = await AppleIapService.instancia.carregarProdutos();
+    if (!mounted) return;
+
+    final preco = AppleIapService.instancia.precos
+        .where((p) => p.planoId == _planoId || p.planoChave == 'EMPRESARIAL')
+        .firstOrNull;
+    final productId = preco?.appleProductId;
+    final produto = productId != null ? produtos[productId] : null;
+    if (produto == null) {
+      _mostrarErro('Plano empresarial indisponível na App Store no momento.');
+      return;
+    }
+
+    final completer = Completer<ResultadoIap>();
+    final sub = AppleIapService.instancia.eventos.listen((evento) {
+      if (evento.evento != EventoIap.processando && !completer.isCompleted) {
+        completer.complete(evento);
+      }
+    });
+
+    try {
+      final erroImediato = await AppleIapService.instancia.comprar(
+        produto,
+        empresaId: empresaId,
+      );
+      if (erroImediato != null) {
+        if (mounted) {
+          _mostrarErro(
+            erroImediato.mensagem ?? 'Não foi possível iniciar a compra.',
+          );
+        }
+        return;
+      }
+
+      final resultado = await completer.future;
+      if (!mounted) return;
+
+      switch (resultado.evento) {
+        case EventoIap.ativado:
+          Navigator.pushNamedAndRemoveUntil(context, '/home', (_) => false);
+        case EventoIap.cancelado:
+          break;
+        case EventoIap.aguardandoAprovacao:
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Compra aguardando aprovação do responsável.'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        case EventoIap.inativo:
+        case EventoIap.nadaARestaurar:
+        case EventoIap.erro:
+          _mostrarErro(
+            resultado.mensagem ?? 'Não foi possível concluir a assinatura.',
+          );
+        case EventoIap.processando:
+          break;
+      }
+    } finally {
+      await sub.cancel();
     }
   }
 

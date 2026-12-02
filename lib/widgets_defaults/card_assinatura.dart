@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'package:autex/models/resultado_assinatura.dart';
 import 'package:autex/screens/payment/minha_assinatura_screen.dart';
+import 'package:autex/services/payment/apple_iap_service.dart';
 import 'package:autex/theme/app_colors.dart';
 
 /// Resumo da assinatura no perfil, com atalho para a tela completa.
@@ -80,7 +81,7 @@ class CardAssinatura extends StatelessWidget {
 
   Widget _buildComAssinatura(StatusPagamento s, bool isFuncionario) {
     final dias = s.proximoVencimento?.difference(DateTime.now()).inDays;
-    final naoRenovaSozinho = s.metodoPagamento != MetodoPagamento.cartao;
+    final naoRenovaSozinho = !s.renovaAutomaticamente;
 
     final empresaSuspensaReal = s.origem == 'EMPRESA' && s.empresaStatus == 'SUSPENSA';
     final pendente = s.status == StatusAssinatura.pendente;
@@ -158,7 +159,7 @@ class CardAssinatura extends StatelessWidget {
   }
 
   String _subtitulo(StatusPagamento s, int? dias, bool naoRenovaSozinho) {
-    if (s.isDowngradeAgendado) {
+    if (s.temAcesso && s.isDowngradeAgendado) {
       if (s.planoAgendadoChave == 'FREE') {
         return 'Cancelamento agendado · acesso até ${_data(s.proximoVencimento)}';
       }
@@ -169,12 +170,23 @@ class CardAssinatura extends StatelessWidget {
           ? 'Empresa suspensa — renovar' 
           : 'A assinatura da empresa está suspensa. Fale com o administrador.';
     }
-    if (s.cancelamentoEfetivo) {
-      return 'Cancelada · acesso até ${_data(s.proximoVencimento)}';
+    if (s.temAcesso && s.cancelamentoEfetivo) {
+      return s.isApple
+          ? 'Cancelada · acesso até ${_data(s.proximoVencimento)}'
+          : 'Cancelada · acesso até ${_data(s.proximoVencimento)}';
     }
 
     if (s.planoChave == 'FREE' && s.temAcesso) {
       return 'Plano Gratuito';
+    }
+
+    if (s.isApple) {
+      if (!s.temAcesso) {
+        return s.status == StatusAssinatura.inadimplente
+            ? 'Pendência na Apple · atualizar pagamento'
+            : 'Venceu em ${_data(s.proximoVencimento)}';
+      }
+      return 'Renova em ${_data(s.proximoVencimento)}';
     }
 
     if (!s.temAcesso) {
@@ -183,9 +195,10 @@ class CardAssinatura extends StatelessWidget {
           : 'Venceu em ${_data(s.proximoVencimento)}';
     }
     if (naoRenovaSozinho && dias != null && dias <= 7) {
+      final sufixo = AppleIapService.suportado ? '' : ' · toque para renovar';
       return dias <= 0
-          ? 'Vence hoje · toque para renovar'
-          : 'Vence em $dias dia${dias == 1 ? '' : 's'} · toque para renovar';
+          ? 'Vence hoje$sufixo'
+          : 'Vence em $dias dia${dias == 1 ? '' : 's'}$sufixo';
     }
     if (s.trocaMetodoAgendada) {
       return 'Válida até ${_data(s.proximoVencimento)} · depois via '
